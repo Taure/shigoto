@@ -878,11 +878,9 @@ password(Value) -> Value.
 -spec text(dynamic()) -> dynamic().
 text(Value) when is_atom(Value) -> atom_to_list(Value);
 text(Value) when is_binary(Value) ->
-    try unicode:characters_to_list(Value) of
+    case unicode:characters_to_list(Value) of
         Text when is_list(Text) -> Text;
         _NotText -> Value
-    catch
-        error:badarg -> Value
     end;
 text(Value) ->
     Value.

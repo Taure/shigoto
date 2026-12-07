@@ -77,9 +77,14 @@ restored() ->
     ok = unset(),
     shigoto_test_workers:restore().
 
-%% Without the list a job row could name any module that exports perform/1.
 the_test_workers_are_the_configured_ones() ->
-    ?assertEqual({ok, shigoto_test_workers:all()}, application:get_env(shigoto, workers)).
+    ?assertEqual(shigoto_test_workers:all(), configured_workers()).
+
+-spec configured_workers() -> dynamic().
+configured_workers() ->
+    {ok, [[_ | _] = Sys]} = file:consult("test/sys.config"),
+    [_ | _] = Shigoto = proplists:get_value(shigoto, Sys),
+    proplists:get_value(workers, Shigoto).
 
 improper_workers_are_refused() ->
     Improper = improper(),

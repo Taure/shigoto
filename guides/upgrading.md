@@ -2,7 +2,7 @@
 
 ## From 1.11 to 2.0
 
-2.0 makes three things that 1.x warned about into errors, and moves to minato
+2.0 makes two things that 1.x warned about into errors, and moves to minato
 2.0. There is no migration from 1.11: jobs in the table are not touched and
 1.11 and 2.0 nodes can run side by side. From 1.10, do the steps of
 [From 1.10](#from-1-10) as well.

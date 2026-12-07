@@ -196,14 +196,14 @@ every_option_of_a_minato_connection_is_handed_on() ->
             {{env, "PGPASSWORD"}, {env, "PGPASSWORD"}},
             {{env, ~"PGPASSWORD"}, {env, "PGPASSWORD"}},
             {{env, 'PGPASSWORD'}, {env, "PGPASSWORD"}},
-            {{env, <<"PGä"/utf8>>}, {env, "PGä"}},
+            {{env, ~"PGä"}, {env, "PGä"}},
             {{file, "/run/secrets/db"}, {file, "/run/secrets/db"}},
             {{file, 'secret.txt'}, {file, "secret.txt"}},
             {"päss€", "päss€"}
         ]
     ],
     ?assertMatch(
-        {ok, #{user := <<"användare€"/utf8>>, database := <<"bas€"/utf8>>}},
+        {ok, #{user := ~"användare€", database := ~"bas€"}},
         shigoto_db:connection(#{user => "användare€", database => "bas€"})
     ).
 
@@ -221,6 +221,7 @@ a_password_minato_cannot_use_is_refused() ->
             {env, ""},
             {env, "PG=PASSWORD"},
             {env, 42},
+            {env, <<255>>},
             {file, ""},
             {file, 42},
             false,
