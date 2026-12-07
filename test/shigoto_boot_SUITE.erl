@@ -143,7 +143,17 @@ a_node_without_workers_does_not_start(_Config) ->
         application:ensure_all_started(shigoto)
     ),
     ok = application:set_env(shigoto, workers, []),
-    {ok, _} = application:ensure_all_started(shigoto).
+    ok = application:unset_env(shigoto, queues),
+    ?assertMatch(
+        {error, {shigoto, {{shigoto_config, {invalid, workers, []}}, _}}},
+        application:ensure_all_started(shigoto)
+    ),
+    ok = application:set_env(shigoto, queues, []),
+    try
+        {ok, _} = application:ensure_all_started(shigoto)
+    after
+        application:unset_env(shigoto, queues)
+    end.
 
 %% A client that makes no atom for a name the server sends answers a column
 %% under an atom only where the atom exists already. A node that has loaded

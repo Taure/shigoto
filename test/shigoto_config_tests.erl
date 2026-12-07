@@ -41,6 +41,8 @@
 config_test_() ->
     {foreach, fun restored/0, fun(_) -> restored() end, [
         fun workers_are_required/0,
+        fun the_test_workers_are_the_configured_ones/0,
+        fun improper_workers_are_refused/0,
         fun defaults_when_nothing_is_set/0,
         fun a_setting_of_the_wrong_type_fails_by_name/0,
         fun a_pool_that_is_not_set_fails_by_name/0,
@@ -76,13 +78,33 @@ restored() ->
     shigoto_test_workers:restore().
 
 %% Without the list a job row could name any module that exports perform/1.
+the_test_workers_are_the_configured_ones() ->
+    ?assertEqual({ok, shigoto_test_workers:all()}, application:get_env(shigoto, workers)).
+
+improper_workers_are_refused() ->
+    Improper = improper(),
+    ok = application:set_env(shigoto, pool, some_pool),
+    ok = application:set_env(shigoto, workers, Improper),
+    ?assertEqual([], shigoto_config:workers()),
+    ?assertEqual({error, {shigoto_config, {invalid, workers, Improper}}}, shigoto_config:check()).
+
+-spec improper() -> dynamic().
+improper() -> [shigoto_test_worker | not_a_list()].
+
+-spec not_a_list() -> dynamic().
+not_a_list() -> shigoto_test_worker.
+
 workers_are_required() ->
     ok = application:set_env(shigoto, pool, some_pool),
     ok = application:unset_env(shigoto, workers),
     ?assertEqual({error, {shigoto_config, {invalid, workers, undefined}}}, shigoto_config:check()),
     ?assertEqual([], shigoto_config:workers()),
     ok = application:set_env(shigoto, workers, []),
-    ?assertEqual(ok, shigoto_config:check()).
+    ?assertEqual({error, {shigoto_config, {invalid, workers, []}}}, shigoto_config:check()),
+    ok = application:set_env(shigoto, queues, []),
+    ?assertEqual(ok, shigoto_config:check()),
+    ok = application:set_env(shigoto, fanout_queues, [{~"broadcast", 1, #{}}]),
+    ?assertEqual({error, {shigoto_config, {invalid, workers, []}}}, shigoto_config:check()).
 
 defaults_when_nothing_is_set() ->
     ok = unset(),
