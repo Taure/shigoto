@@ -33,6 +33,7 @@ the pull request. CI fails a pull request whose file differs.
 ### Testing
 
 - Find the claimed parent by id, not by its place in RETURNING
+- Compare the test workers with sys.config itself, and cover a bad UTF-8 env name
 
 ## [1.11.2] - 2026-11-21
 
