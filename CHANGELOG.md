@@ -14,26 +14,11 @@ the pull request. CI fails a pull request whose file differs.
 
 ### Bug Fixes
 
-- Hand the password to minato unconverted
-- Refuse an atom password and a user or database that is not text
-- Refuse a connection that is not a map without raising
-- Refuse workers [] beside a queue, and an improper workers list
-
-### Documentation
-
-- Upgrading to 2.0
-- Set workers on 1.11 first, and what an insert-only node sets
+- Take every repo key kura_postgres reads, from kura_keys/0
 
 ### Features
 
-- Run on minato 2.0, and take a password as {env, Name} or {file, Path}
-- Refuse a connection key nothing reads
-- Require workers
-
-### Testing
-
-- Find the claimed parent by id, not by its place in RETURNING
-- Compare the test workers with sys.config itself, and cover a bad UTF-8 env name
+- Shigoto 2.0 on minato 2.0, with workers required and unread connection keys refused (#72)
 
 ## [1.11.2] - 2026-11-21
 
