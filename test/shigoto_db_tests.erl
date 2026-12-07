@@ -184,7 +184,19 @@ every_option_of_a_minato_connection_is_handed_on() ->
     ?assertEqual(
         {ok, #{host => "db.internal", user => ~"shigoto", password => Password}},
         shigoto_db:connection(#{host => 'db.internal', user => shigoto, password => Password})
-    ).
+    ),
+    [
+        ?assertEqual(
+            {ok, #{user => ~"shigoto", password => Where}},
+            shigoto_db:connection(#{user => shigoto, password => Given})
+        )
+     || {Given, Where} <- [
+            {{env, "PGPASSWORD"}, {env, "PGPASSWORD"}},
+            {{env, ~"PGPASSWORD"}, {env, "PGPASSWORD"}},
+            {{env, 'PGPASSWORD'}, {env, "PGPASSWORD"}},
+            {{file, "/run/secrets/db"}, {file, "/run/secrets/db"}}
+        ]
+    ].
 
 an_option_handed_on_is_one_minato_can_refuse() ->
     [

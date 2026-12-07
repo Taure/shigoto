@@ -294,7 +294,8 @@ Takes what shigoto and its users already write - `host`, `port`, `database`,
 
 `host` (or `hostname`), `database`, `user` (or `username`) and `password` are
 taken as strings, binaries or atoms, and `password` also as a fun of no
-arguments. Every other option of a minato connection is handed on as it was
+arguments or as where it is, `{env, Name}` or `{file, Path}`, read on each
+connect and never stored. Every other option of a minato connection is handed on as it was
 written: `port`, `ssl`, `ssl_options`, `auth`, `channel_binding`, `timeout`,
 `connect_timeout`, `cancel_timeout`, `socket_options`, `parameters`,
 `transport`, `prepared_statements` and `frame_opts`. What each does is in
@@ -851,6 +852,8 @@ connection(user, Value, Connection) ->
     Connection#{user => binary(Value)};
 connection(username, Value, Connection) ->
     Connection#{user => binary(Value)};
+connection(password, {env, Name}, Connection) ->
+    Connection#{password => {env, text(Name)}};
 connection(password, Value, Connection) ->
     Connection#{password => binary(Value)};
 connection(Key, Value, Connection) ->
