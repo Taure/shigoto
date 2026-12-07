@@ -170,9 +170,9 @@ opened through kura raises them the same way. A server error keeps only its
     frame_opts
 ]).
 -define(SPELLED, [host, hostname, database, user, username, password]).
-%% Keys that say nothing about a connection and are left out without a word.
-%% `pool_size` is the pool's, read in `start_pool/2`. The rest are the keys
-%% of a kura repo's configuration, which is handed to shigoto as it is.
+%% Keys that say nothing about a connection and are left out. `pool_size` is
+%% the pool's, read in `start_pool/2`. The rest are the keys of a kura repo's
+%% configuration, which is handed to shigoto as it is.
 -define(NOT_A_CONNECTION_OPTION, [
     pool_size,
     pool,
@@ -183,8 +183,23 @@ opened through kura raises them the same way. A server error keeps only its
     read_only,
     replicas,
     uuid_version,
+    require_tenant,
     encryption,
     keyring,
+    encryption_write_format,
+    strict_assoc_cast,
+    strict_locks,
+    telemetry_error_detail,
+    max_page_size,
+    log,
+    migration_lock_timeout,
+    migration_lock_retry_interval,
+    ensure_database,
+    migration_pool_ready_timeout,
+    migration_pool_ready_interval,
+    pg_types,
+    query_cache_max_memory,
+    query_cache_max_entry_size,
     queue_target,
     queue_interval
 ]).
@@ -292,23 +307,22 @@ Start a pool from shigoto's configuration.
 Takes what shigoto and its users already write - `host`, `port`, `database`,
 `user`, `password`, `pool_size` - and gives minato what it takes.
 
-`host` (or `hostname`), `database`, `user` (or `username`) and `password` are
-taken as strings, binaries or atoms, and `password` also as a fun of no
-arguments. Every other option of a minato connection is handed on as it was
+`host` (or `hostname`), `database` and `user` (or `username`) are taken as
+strings, binaries or atoms. `password` is taken as a string or a binary, a fun
+of no arguments, `{env, Name}` or `{file, Path}`, read on each connect and
+never stored; an atom, such as the `false` of an unset variable, is refused. Every other option of a minato connection is handed on as it was
 written: `port`, `ssl`, `ssl_options`, `auth`, `channel_binding`, `timeout`,
 `connect_timeout`, `cancel_timeout`, `socket_options`, `parameters`,
 `transport`, `prepared_statements` and `frame_opts`. What each does is in
 minato's configuration guide. `pool_size` is the most connections the pool
 holds, 10 unless given.
 
-Any other key is left out, and the connection is opened as if it had not been
-given. Each start logs one warning that names such keys,
-`shigoto_connection_keys_not_read`: `sslmode`, or a misspelt `ssl_options`,
-is a setting somebody believes is in force. A later major release will refuse
-them. The keys of a kura repo's configuration are left out without the
-warning, so that map can be given as it is: `pool`, `pool_module`,
-`driver_module`, `backend`, `dialect`, `read_only`, `replicas`,
-`uuid_version`, `encryption`, `keyring`, `queue_target` and `queue_interval`.
+Any other key is refused, `{error, {invalid_option, Key}}`, and nothing is
+started: `sslmode`, or a misspelt `ssl_options`, is a setting somebody
+believes is in force. A key that is not an atom is refused as
+`{invalid_option, not_an_atom}`, so that a value written as a key is not
+repeated. The keys of a kura repo's configuration are left out, so that map
+can be given as it is.
 
 minato refuses a connection it will not open as asked. No pool is started
 then, and the answer is minato's:
@@ -320,7 +334,7 @@ then, and the answer is minato's:
   that is not a boolean, a `timeout`, `connect_timeout` or `cancel_timeout`
   that is neither a number of milliseconds nor `infinity`, a
   `channel_binding` or an `auth` it does not know, a `host` that is no host,
-  a `password` that is no text;
+  a `password` that is no text, or names no place minato can read it from;
 - `{error, {reserved_name, Name}}` for `minato_overdue` and `minato_sup`,
   which are minato's own processes.
 
@@ -341,7 +355,6 @@ start_pool(Name, Config) ->
     {ok, _Started} = application:ensure_all_started(minato),
     case connection(Config) of
         {ok, Connection} ->
-            ok = warned_of_keys_not_read(Name, Config),
             Opts = #{size => maps:get(pool_size, Config, 10), connection => Connection},
             started(minato:start_pool(Name, Opts));
         {error, Reason} ->
@@ -363,7 +376,6 @@ start_listener(Name, Config) ->
     {ok, _Started} = application:ensure_all_started(minato),
     case connection(Config) of
         {ok, Connection} ->
-            ok = warned_of_keys_not_read(Name, Config),
             started(minato:start_listener(Name, #{connection => Connection}));
         {error, Reason} ->
             {error, Reason}
@@ -375,45 +387,40 @@ start_listener(Name, Config) ->
 %% minato finds the same in the process it starts, which ends in a crash
 %% report, and the notifier asks for its listener again every five seconds.
 %% `shigoto_config:check/0` asks it of the `notifier` setting.
--spec connection(map()) ->
+%% A key nothing reads changes nothing, and whoever wrote `sslmode`, or
+%% misspelt `ssl_options`, believes it did. A key that is not an atom is not
+%% repeated: a map written the wrong way round has its values for keys.
+-spec connection(term()) ->
     {ok, map()} | {error, {invalid_option, atom()} | {missing_option, user}}.
+connection(Config) when not is_map(Config) ->
+    {error, {invalid_option, not_a_map}};
 connection(Config) ->
+    Read = ?SPELLED ++ ?AS_WRITTEN ++ ?NOT_A_CONNECTION_OPTION,
+    case lists:sort([Key || Key := _Value <- Config, not lists:member(Key, Read)]) of
+        [Key | _More] when is_atom(Key) -> {error, {invalid_option, Key}};
+        [_NotAnAtom | _More] -> {error, {invalid_option, not_an_atom}};
+        [] -> read(Config)
+    end.
+
+-spec read(map()) ->
+    {ok, map()} | {error, {invalid_option, atom()} | {missing_option, user}}.
+read(Config) ->
     case maps:fold(fun connection/3, #{}, Config) of
         #{user := _} = Connection ->
-            case minato_conn:validate(Connection) of
-                ok -> {ok, Connection};
-                {error, Reason} -> {error, Reason}
+            case [K || K := V <- maps:with([user, database], Connection), not is_binary(V)] of
+                [Key | _More] -> {error, {invalid_option, Key}};
+                [] -> validated(Connection)
             end;
         _NoUser ->
             {error, {missing_option, user}}
     end.
 
-%% A key nothing reads changes nothing, and whoever wrote `sslmode`, or
-%% misspelt `ssl_options`, believes it did. The keys are named and never
-%% their values, and a key that is not an atom is not repeated: a map
-%% written the wrong way round has its values for keys.
--spec warned_of_keys_not_read(atom(), map()) -> ok.
-warned_of_keys_not_read(Name, Config) ->
-    Read = ?SPELLED ++ ?AS_WRITTEN ++ ?NOT_A_CONNECTION_OPTION,
-    case lists:usort([named(Key) || Key := _Value <- Config, not lists:member(Key, Read)]) of
-        [] ->
-            ok;
-        Keys ->
-            ?LOG_WARNING(#{
-                msg => ~"shigoto_connection_keys_not_read",
-                name => Name,
-                keys => Keys,
-                warning =>
-                    ~"these keys are no option of a connection and change nothing: it is opened as if they were not given",
-                action =>
-                    ~"correct or remove them; a later major release refuses a key it does not read"
-            }),
-            ok
+-spec validated(map()) -> {ok, map()} | {error, {invalid_option, atom()}}.
+validated(Connection) ->
+    case minato_conn:validate(Connection) of
+        ok -> {ok, Connection};
+        {error, Reason} -> {error, Reason}
     end.
-
--spec named(term()) -> atom().
-named(Key) when is_atom(Key) -> Key;
-named(_Key) -> not_an_atom.
 
 -spec started(supervisor:startchild_ret()) -> {ok, pid()} | {error, term()}.
 started({ok, Pid}) when is_pid(Pid) -> {ok, Pid};
@@ -846,25 +853,46 @@ connection(host, Value, Connection) ->
 connection(hostname, Value, Connection) ->
     Connection#{host => text(Value)};
 connection(database, Value, Connection) ->
-    Connection#{database => binary(Value)};
+    Connection#{database => utf8(Value)};
 connection(user, Value, Connection) ->
-    Connection#{user => binary(Value)};
+    Connection#{user => utf8(Value)};
 connection(username, Value, Connection) ->
-    Connection#{user => binary(Value)};
+    Connection#{user => utf8(Value)};
 connection(password, Value, Connection) ->
-    Connection#{password => binary(Value)};
+    Connection#{password => password(Value)};
 connection(Key, Value, Connection) ->
     case lists:member(Key, ?AS_WRITTEN) of
         true -> Connection#{Key => Value};
         false -> Connection
     end.
 
--spec text(dynamic()) -> dynamic().
-text(Value) when is_binary(Value) -> binary_to_list(Value);
-text(Value) when is_atom(Value) -> atom_to_list(Value);
-text(Value) -> Value.
+%% The password is handed to minato unconverted: minato seals it and refuses
+%% one that is not text without the value, where a failed conversion here
+%% would raise with the password in its arguments. An atom is refused too, so
+%% that `os:getenv/1`'s `false` is not taken for a password.
+-spec password(dynamic()) -> dynamic().
+password({env, Name}) -> {env, text(Name)};
+password({file, Path}) when is_atom(Path) -> {file, atom_to_list(Path)};
+password(Value) -> Value.
 
--spec binary(dynamic()) -> dynamic().
-binary(Value) when is_list(Value) -> list_to_binary(Value);
-binary(Value) when is_atom(Value) -> atom_to_binary(Value);
-binary(Value) -> Value.
+-spec text(dynamic()) -> dynamic().
+text(Value) when is_atom(Value) -> atom_to_list(Value);
+text(Value) when is_binary(Value) ->
+    case unicode:characters_to_list(Value) of
+        Text when is_list(Text) -> Text;
+        _NotText -> Value
+    end;
+text(Value) ->
+    Value.
+
+-spec utf8(dynamic()) -> dynamic().
+utf8(Value) when is_atom(Value) -> atom_to_binary(Value);
+utf8(Value) when is_list(Value) ->
+    try unicode:characters_to_binary(Value) of
+        Text when is_binary(Text) -> Text;
+        _NotText -> Value
+    catch
+        error:badarg -> Value
+    end;
+utf8(Value) ->
+    Value.

@@ -39,7 +39,10 @@
 ]).
 
 config_test_() ->
-    {foreach, fun unset/0, fun(_) -> unset() end, [
+    {foreach, fun restored/0, fun(_) -> restored() end, [
+        fun workers_are_required/0,
+        fun the_test_workers_are_the_configured_ones/0,
+        fun improper_workers_are_refused/0,
         fun defaults_when_nothing_is_set/0,
         fun a_setting_of_the_wrong_type_fails_by_name/0,
         fun a_pool_that_is_not_set_fails_by_name/0,
@@ -70,7 +73,46 @@ unset() ->
     [application:unset_env(shigoto, Setting) || Setting <- ?SETTINGS],
     ok.
 
+restored() ->
+    ok = unset(),
+    shigoto_test_workers:restore().
+
+the_test_workers_are_the_configured_ones() ->
+    ?assertEqual(shigoto_test_workers:all(), configured_workers()).
+
+-spec configured_workers() -> dynamic().
+configured_workers() ->
+    {ok, [[_ | _] = Sys]} = file:consult("test/sys.config"),
+    [_ | _] = Shigoto = proplists:get_value(shigoto, Sys),
+    proplists:get_value(workers, Shigoto).
+
+improper_workers_are_refused() ->
+    Improper = improper(),
+    ok = application:set_env(shigoto, pool, some_pool),
+    ok = application:set_env(shigoto, workers, Improper),
+    ?assertEqual([], shigoto_config:workers()),
+    ?assertEqual({error, {shigoto_config, {invalid, workers, Improper}}}, shigoto_config:check()).
+
+-spec improper() -> dynamic().
+improper() -> [shigoto_test_worker | not_a_list()].
+
+-spec not_a_list() -> dynamic().
+not_a_list() -> shigoto_test_worker.
+
+workers_are_required() ->
+    ok = application:set_env(shigoto, pool, some_pool),
+    ok = application:unset_env(shigoto, workers),
+    ?assertEqual({error, {shigoto_config, {invalid, workers, undefined}}}, shigoto_config:check()),
+    ?assertEqual([], shigoto_config:workers()),
+    ok = application:set_env(shigoto, workers, []),
+    ?assertEqual({error, {shigoto_config, {invalid, workers, []}}}, shigoto_config:check()),
+    ok = application:set_env(shigoto, queues, []),
+    ?assertEqual(ok, shigoto_config:check()),
+    ok = application:set_env(shigoto, fanout_queues, [{~"broadcast", 1, #{}}]),
+    ?assertEqual({error, {shigoto_config, {invalid, workers, []}}}, shigoto_config:check()).
+
 defaults_when_nothing_is_set() ->
+    ok = unset(),
     ?assertEqual([{~"default", 10}], shigoto_config:queues()),
     ?assertEqual([], shigoto_config:fanout_queues()),
     ?assertEqual(5000, shigoto_config:poll_interval()),
@@ -202,7 +244,8 @@ every_setting_is_checked_before_anything_starts() ->
                 {Setting, {error, {shigoto_config, {invalid, Setting, refused(Setting, Value)}}}},
                 {Setting, shigoto_config:check()}
             ),
-            application:unset_env(shigoto, Setting)
+            application:unset_env(shigoto, Setting),
+            shigoto_test_workers:restore()
         end
      || {Setting, Value} <- Refused
     ],
@@ -268,6 +311,7 @@ a_refused_key_is_named_by_its_position() ->
     ).
 
 every_default_is_the_documented_one() ->
+    ok = unset(),
     ?assertEqual(1000, shigoto_config:stage_interval()),
     ?assertEqual(30000, shigoto_config:heartbeat_interval()),
     ?assertEqual(60000, shigoto_config:rescue_interval()),
@@ -282,7 +326,7 @@ every_default_is_the_documented_one() ->
     ?assertEqual(v1, shigoto_config:encryption_write_format()),
     ?assertEqual([v1, v2], shigoto_config:encryption_read_formats()),
     ?assertEqual(false, shigoto_config:require_encrypted()),
-    ?assertEqual(undefined, shigoto_config:workers()),
+    ?assertEqual([], shigoto_config:workers()),
     ?assertEqual(undefined, shigoto_config:instance()),
     ?assertEqual(disabled, shigoto_config:testing_mode()).
 
@@ -451,13 +495,14 @@ a_notifier_minato_will_not_connect_with_is_refused() ->
             {{invalid_option, timeout}, Notifier#{timeout => "5000"}},
             {{invalid_option, channel_binding}, Notifier#{channel_binding => required}},
             {{invalid_option, auth}, Notifier#{auth => scram_sha_256}},
+            {{invalid_option, password}, Notifier#{password => {env, "PG=PASSWORD"}}},
+            {{invalid_option, sslmode}, Notifier#{sslmode => require}},
             {{missing_option, user}, maps:remove(user, Notifier)}
         ]
     ].
 
 %% Whether the server can be reached is not asked: a notifier that cannot
-%% connect yet is tried again while the node runs. Nor is a key refused that
-%% is no option of a connection.
+%% connect yet is tried again while the node runs. A kura repo's keys pass.
 a_notifier_minato_takes_passes_the_check() ->
     application:set_env(shigoto, pool, some_pool),
     [
@@ -476,7 +521,7 @@ a_notifier_minato_takes_passes_the_check() ->
                 channel_binding => require,
                 timeout => 30000
             },
-            #{user => "shigoto", sslmode => require, pool_size => 5, pool => my_repo}
+            #{user => "shigoto", pool_size => 5, pool => my_repo}
         ]
     ].
 

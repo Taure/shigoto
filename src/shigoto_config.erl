@@ -354,18 +354,26 @@ require_encrypted() ->
     setting(require_encrypted, false) =/= false.
 
 -doc """
-The worker modules this node runs. Default: `undefined`, any module that
-exports `perform/1`. With a list, a job naming a module outside it fails with
-`unknown_worker` and the module is never loaded or called.
-
-Optional in 1.x and required from 2.0: set it now.
+The worker modules this node runs: worker, batch callback and cron worker
+modules. Required: the application does not start without it, since a job row
+could otherwise name any module that exports `perform/1`. A job naming a
+module outside the list fails with `unknown_worker` and the module is never
+loaded or called. `[]` runs no job, for a node that only inserts them, and
+is refused unless `queues` and `fanout_queues` are `[]` too: a node with
+queues would claim jobs it cannot run.
 """.
--spec workers() -> [term()] | undefined.
+-spec workers() -> [term()].
 workers() ->
-    case application:get_env(shigoto, workers, undefined) of
-        undefined -> undefined;
-        Workers when is_list(Workers) -> Workers;
+    case application:get_env(shigoto, workers, []) of
+        Workers when is_list(Workers) -> proper(Workers);
         _NotAList -> []
+    end.
+
+proper(Workers) ->
+    try length(Workers) of
+        _Length -> Workers
+    catch
+        error:badarg -> []
     end.
 
 -doc """
@@ -479,7 +487,7 @@ The readers of this module raise the same term, as
 `error({shigoto_config, {invalid, Setting, Value}})`, when a setting is changed
 to something invalid while the application runs. The few that do not raise
 fall back to the careful side: `require_encrypted` is on unless it is `false`,
-an invalid `workers` allows no worker and an invalid
+an unset or invalid `workers` allows no worker and an invalid
 `encryption_read_formats` reads nothing.
 """.
 -spec check() -> ok | {error, {shigoto_config, {invalid, atom(), term()}}}.
@@ -511,6 +519,7 @@ check() ->
         ok = checked(boolean_checked(require_encrypted, setting(require_encrypted, false))),
         ok = checked(required_has_a_key(require_encrypted(), shigoto_crypto:is_enabled())),
         ok = checked(workers_checked(setting(workers, undefined))),
+        ok = checked(runs_what_it_claims(workers(), queues() ++ fanout_queues())),
         _ = instance(),
         ok = checked(interval_checked(advisory_lock_timeout, setting(advisory_lock_timeout, 5000))),
         ok = checked(interval_checked(notify_min_interval, setting(notify_min_interval, 10))),
@@ -584,10 +593,13 @@ notifier_checked(Notifier) ->
 required_has_a_key(true, false) -> {error, {invalid, require_encrypted, no_encryption_key}};
 required_has_a_key(_Required, _HasAKey) -> ok.
 
-workers_checked(undefined) ->
-    ok;
+%% A node that runs no worker but has queues would claim jobs and put each
+%% back as unknown_worker, racing the nodes that can run them.
+runs_what_it_claims([], [_ | _]) -> {error, {invalid, workers, []}};
+runs_what_it_claims(_Workers, _Queues) -> ok.
+
 workers_checked(Workers) when is_list(Workers) ->
-    case lists:all(fun erlang:is_atom/1, Workers) of
+    case proper(Workers) =:= Workers andalso lists:all(fun erlang:is_atom/1, Workers) of
         true -> ok;
         false -> {error, {invalid, workers, Workers}}
     end;

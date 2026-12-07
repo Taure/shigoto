@@ -8,7 +8,7 @@ Add `shigoto` to your `rebar.config` dependencies:
 
 ```erlang
 {deps, [
-    {shigoto, "~> 1.10"}
+    {shigoto, "~> 2.0"}
 ]}.
 ```
 
@@ -19,7 +19,7 @@ Add `shigoto` to your `mix.exs`:
 ```elixir
 defp deps do
   [
-    {:shigoto, "~> 1.10"}
+    {:shigoto, "~> 2.0"}
   ]
 end
 ```
@@ -38,6 +38,7 @@ it with `pool`.
 ```erlang
 {shigoto, [
     {repo, my_app_repo},
+    {workers, [my_app_email_worker]},
     {queues, [{<<"default">>, 10}, {<<"mailers">>, 5}]},
     {poll_interval, 5000},
     {prune_after_days, 14},
@@ -71,7 +72,7 @@ config :shigoto,
 | `cron` | `[]` | Cron entries (see the [Cron](cron.md) guide) |
 | `middleware` | `[]` | Global middleware chain (see [Middleware](middleware.md)) |
 | `encryption_key` | `undefined` | 32-byte AES-256-GCM key (see [Encryption](encryption.md)) |
-| `workers` | `undefined` | Modules allowed to run as workers (see [Security](security.md)) |
+| `workers` | required | Modules allowed to run as workers, batch callbacks and cron workers; the application does not start without it (see [Security](security.md)) |
 | `heartbeat_interval` | `30000` | Heartbeat interval in ms for executing jobs; a job is stale after twice this without a heartbeat |
 | `rescue_interval` | `60000` | Milliseconds between the passes of a node that rescue stale jobs, release jobs waiting on a job that has ended, and settle finished batches. One process per node runs them, and only one node of a cluster at a time. Also how often a node that still looks for unique keys from before encryption checks whether one is left ([Encryption](encryption.md#unique-jobs)) |
 | `unrunnable_snooze_limit` | `20` | How many times in a row a node that cannot run a job (worker unknown there, or a resilience gate that does not answer) puts it back without using an attempt; the next time fails the attempt. `0` to `50` |
@@ -97,7 +98,7 @@ connection, and what each does is in minato's
 | `port` | `5432` unless given |
 | `database` | The name of the user unless given |
 | `user`, or `username` | Required |
-| `password` | Text, or a fun of no arguments that answers it |
+| `password` | Text, a fun of no arguments that answers it, or where it is: `{file, Path}` or `{env, Name}`, read on each connect and never stored |
 | `ssl` | `true` for TLS, with the certificate checked against the trust store of the operating system and for `host` |
 | `ssl_options` | Options for `ssl`, each in place of a default. Only with `ssl => true` |
 | `auth` | The methods the server may ask for. `[scram_sha_256]` accepts nothing else |
@@ -112,18 +113,15 @@ connection, and what each does is in minato's
 | `frame_opts` | `#{max_message_length => Bytes}`, for a single message above 64 MB |
 | `pool_size` | `start_pool/2` only: the most connections the pool holds. `10` unless given |
 
-`host`, `database`, `user` and `password` are taken as strings, binaries or
-atoms. Everything else is handed to minato as it was written.
+`host`, `database` and `user` are taken as strings, binaries or atoms, and
+`password` as a string or a binary. Everything else is handed to minato as it was written.
 
-Any other key is left out, and the connection is opened as if it had not been
-given: `sslmode => require`, or `ssl_optons` for `ssl_options`, changes
-nothing. Each time a pool or a listener is started with such keys, shigoto
-logs one warning that names them, `shigoto_connection_keys_not_read`. A later
-major release will refuse them, so take them out when you see it. The keys of
-a kura repo's configuration are the exception and are left out without the
-warning, so that the repo's map can be given to shigoto as it is: `pool`,
-`pool_module`, `driver_module`, `backend`, `dialect`, `read_only`, `replicas`,
-`uuid_version`, `encryption`, `keyring`, `queue_target` and `queue_interval`.
+Any other key is refused with `{error, {invalid_option, Key}}` and nothing is
+started: `sslmode => require`, or `ssl_optons` for `ssl_options`, would
+otherwise change nothing while somebody believes it is in force. A key that is
+not an atom is refused as `{invalid_option, not_an_atom}`. The keys of a kura
+repo's configuration are left out, so that the repo's map can be given to
+shigoto as it is.
 
 The setting for a network anybody else is on, as minato's guide has it:
 
@@ -390,7 +388,8 @@ conditions:
 {shigoto, [
     {pool, my_pool},                       %% a minato pool on PgBouncer, 6432
     {notifier, #{host => "db.internal", port => 5432,
-                 database => "mydb", user => "shigoto", password => "secret"}}
+                 database => "mydb", user => "shigoto",
+                 password => {file, "/run/secrets/db"}}}
 ]}
 ```
 

@@ -756,8 +756,9 @@ test_dependents_follow_their_policy_when_a_parent_fails(_Config) ->
     %% Waits on a job that failed and on one that has not: it goes at once.
     Other = waiting(#{}),
     Both = waiting(#{depends_on => [Parent, Other], on_dependency_failure => cancel}),
-    {ok, [Claimed, _Other]} = shigoto_repo:claim_jobs(?POOL, ~"default", 10),
-    ?assertMatch(#{id := Parent}, Claimed),
+    %% UPDATE ... RETURNING gives rows in no set order.
+    {ok, Taken = [_, _]} = shigoto_repo:claim_jobs(?POOL, ~"default", 10),
+    [Claimed] = [Job || #{id := Id} = Job <- Taken, Id =:= Parent],
     ok = shigoto_repo:fail_job(?POOL, Claimed, boom, 60),
     ?assertMatch(#{state := ~"discarded"}, job(Parent)),
     [?assertMatch(#{state := ~"available", depends_on := []}, job(Id)) || Id <- [Runs, Unset]],

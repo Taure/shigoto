@@ -52,6 +52,7 @@ end_per_testcase(_TestCase, Config) ->
     _ = [application:unset_env(shigoto, Key) || Key := _ <- env(main)],
     _ = application:unset_env(shigoto, cron),
     _ = application:unset_env(shigoto, encryption_key),
+    ok = shigoto_test_workers:restore(),
     ok = clean().
 
 %%----------------------------------------------------------------------

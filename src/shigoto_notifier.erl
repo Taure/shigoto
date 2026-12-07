@@ -33,7 +33,8 @@ Requires `notifier` config with database connection details, the keys
 {shigoto, [
     {pool, my_db},
     {notifier, #{host => "localhost", port => 5432,
-                 database => "mydb", user => "postgres", password => "secret"}}
+                 database => "mydb", user => "postgres",
+                 password => {file, "/run/secrets/db"}}}
 ]}
 ```
 

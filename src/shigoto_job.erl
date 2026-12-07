@@ -46,8 +46,8 @@ new_table() ->
 -doc """
 The module that runs a job, when the job names a worker.
 
-A worker is a module that can be loaded on this node, exports `perform/1` and,
-when `shigoto_config:workers/0` is set, is in that list. A name outside the
+A worker is a module that can be loaded on this node, exports `perform/1` and
+is in `shigoto_config:workers/0`. A name outside the
 list is refused before the module is looked for, so it is never loaded. A name
 that is no atom on this node is refused without creating one. A name longer
 than a module name can be is refused without being looked up, and the error
@@ -115,10 +115,7 @@ resolved(Name) ->
     end.
 
 is_allowed(Module) ->
-    case shigoto_config:workers() of
-        undefined -> true;
-        Workers -> lists:member(Module, Workers)
-    end.
+    lists:member(Module, shigoto_config:workers()).
 
 is_worker(Module) ->
     _ = code:ensure_loaded(Module),

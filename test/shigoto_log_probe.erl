@@ -13,5 +13,9 @@ detach() ->
 log(#{level := Level, msg := {report, Report}}, #{config := #{pid := Pid}}) ->
     Pid ! {log, Level, Report},
     ok;
-log(_Event, _Config) ->
+log(#{level := Level, msg := {string, Text}}, #{config := #{pid := Pid}}) ->
+    Pid ! {log, Level, {text, unicode:characters_to_binary(Text)}},
+    ok;
+log(#{level := Level, msg := {Format, Args}}, #{config := #{pid := Pid}}) ->
+    Pid ! {log, Level, {text, unicode:characters_to_binary(io_lib:format(Format, Args))}},
     ok.
