@@ -97,7 +97,7 @@ connection, and what each does is in minato's
 | `port` | `5432` unless given |
 | `database` | The name of the user unless given |
 | `user`, or `username` | Required |
-| `password` | Text, or a fun of no arguments that answers it |
+| `password` | Text, a fun of no arguments that answers it, or where it is: `{file, Path}` or `{env, Name}`, read on each connect and never stored |
 | `ssl` | `true` for TLS, with the certificate checked against the trust store of the operating system and for `host` |
 | `ssl_options` | Options for `ssl`, each in place of a default. Only with `ssl => true` |
 | `auth` | The methods the server may ask for. `[scram_sha_256]` accepts nothing else |
@@ -390,7 +390,8 @@ conditions:
 {shigoto, [
     {pool, my_pool},                       %% a minato pool on PgBouncer, 6432
     {notifier, #{host => "db.internal", port => 5432,
-                 database => "mydb", user => "shigoto", password => "secret"}}
+                 database => "mydb", user => "shigoto",
+                 password => {file, "/run/secrets/db"}}}
 ]}
 ```
 

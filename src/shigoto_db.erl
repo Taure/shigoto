@@ -294,8 +294,8 @@ Takes what shigoto and its users already write - `host`, `port`, `database`,
 
 `host` (or `hostname`), `database`, `user` (or `username`) and `password` are
 taken as strings, binaries or atoms, and `password` also as a fun of no
-arguments or as where it is, `{env, Name}` or `{file, Path}`, read on each
-connect and never stored. Every other option of a minato connection is handed on as it was
+arguments, `{env, Name}` or `{file, Path}`, read on each connect and never
+stored. Every other option of a minato connection is handed on as it was
 written: `port`, `ssl`, `ssl_options`, `auth`, `channel_binding`, `timeout`,
 `connect_timeout`, `cancel_timeout`, `socket_options`, `parameters`,
 `transport`, `prepared_statements` and `frame_opts`. What each does is in
@@ -321,7 +321,7 @@ then, and the answer is minato's:
   that is not a boolean, a `timeout`, `connect_timeout` or `cancel_timeout`
   that is neither a number of milliseconds nor `infinity`, a
   `channel_binding` or an `auth` it does not know, a `host` that is no host,
-  a `password` that is no text;
+  a `password` that is no text, or names no place minato can read it from;
 - `{error, {reserved_name, Name}}` for `minato_overdue` and `minato_sup`,
   which are minato's own processes.
 
@@ -847,27 +847,44 @@ connection(host, Value, Connection) ->
 connection(hostname, Value, Connection) ->
     Connection#{host => text(Value)};
 connection(database, Value, Connection) ->
-    Connection#{database => binary(Value)};
+    Connection#{database => utf8(Value)};
 connection(user, Value, Connection) ->
-    Connection#{user => binary(Value)};
+    Connection#{user => utf8(Value)};
 connection(username, Value, Connection) ->
-    Connection#{user => binary(Value)};
-connection(password, {env, Name}, Connection) ->
-    Connection#{password => {env, text(Name)}};
+    Connection#{user => utf8(Value)};
 connection(password, Value, Connection) ->
-    Connection#{password => binary(Value)};
+    Connection#{password => password(Value)};
 connection(Key, Value, Connection) ->
     case lists:member(Key, ?AS_WRITTEN) of
         true -> Connection#{Key => Value};
         false -> Connection
     end.
 
--spec text(dynamic()) -> dynamic().
-text(Value) when is_binary(Value) -> binary_to_list(Value);
-text(Value) when is_atom(Value) -> atom_to_list(Value);
-text(Value) -> Value.
+%% The password is handed to minato unconverted, an atom apart: minato seals
+%% it and refuses one that is not text without the value, where a failed
+%% conversion here would raise with the password in its arguments.
+-spec password(dynamic()) -> dynamic().
+password({env, Name}) -> {env, text(Name)};
+password({file, Path}) when is_atom(Path) -> {file, atom_to_list(Path)};
+password(Value) when is_atom(Value) -> atom_to_binary(Value);
+password(Value) -> Value.
 
--spec binary(dynamic()) -> dynamic().
-binary(Value) when is_list(Value) -> list_to_binary(Value);
-binary(Value) when is_atom(Value) -> atom_to_binary(Value);
-binary(Value) -> Value.
+-spec text(dynamic()) -> dynamic().
+text(Value) when is_atom(Value) -> atom_to_list(Value);
+text(Value) when is_binary(Value) ->
+    case unicode:characters_to_list(Value) of
+        Text when is_list(Text) -> Text;
+        _NotText -> Value
+    end;
+text(Value) ->
+    Value.
+
+-spec utf8(dynamic()) -> dynamic().
+utf8(Value) when is_atom(Value) -> atom_to_binary(Value);
+utf8(Value) when is_list(Value) ->
+    case unicode:characters_to_binary(Value) of
+        Text when is_binary(Text) -> Text;
+        _NotText -> Value
+    end;
+utf8(Value) ->
+    Value.

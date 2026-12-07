@@ -86,6 +86,7 @@ options_test_() ->
         fun a_connection_without_a_user_starts_nothing/0,
         fun a_name_minato_keeps_for_itself_is_no_pool/0,
         fun every_option_of_a_minato_connection_is_handed_on/0,
+        fun a_password_minato_cannot_use_is_refused/0,
         fun an_option_handed_on_is_one_minato_can_refuse/0,
         fun a_key_nothing_reads_is_warned_about_by_name/0,
         fun a_key_of_a_pool_or_of_a_kura_repo_is_not_warned_about/0
@@ -171,7 +172,7 @@ every_option_of_a_minato_connection_is_handed_on() ->
     },
     ?assertEqual(
         {ok, AsWritten#{
-            host => "db.internal", database => ~"jobs", user => ~"shigoto", password => ~"secret"
+            host => "db.internal", database => ~"jobs", user => ~"shigoto", password => "secret"
         }},
         shigoto_db:connection(AsWritten#{
             hostname => ~"db.internal",
@@ -194,9 +195,39 @@ every_option_of_a_minato_connection_is_handed_on() ->
             {{env, "PGPASSWORD"}, {env, "PGPASSWORD"}},
             {{env, ~"PGPASSWORD"}, {env, "PGPASSWORD"}},
             {{env, 'PGPASSWORD'}, {env, "PGPASSWORD"}},
-            {{file, "/run/secrets/db"}, {file, "/run/secrets/db"}}
+            {{env, <<"PGä"/utf8>>}, {env, "PGä"}},
+            {{file, "/run/secrets/db"}, {file, "/run/secrets/db"}},
+            {{file, 'secret.txt'}, {file, "secret.txt"}},
+            {"päss€", "päss€"},
+            {secret, ~"secret"}
+        ]
+    ],
+    ?assertMatch(
+        {ok, #{user := <<"användare€"/utf8>>, database := <<"bas€"/utf8>>}},
+        shigoto_db:connection(#{user => "användare€", database => "bas€"})
+    ).
+
+%% A password minato cannot use is refused without its value; a conversion
+%% here would raise with the password in the stacktrace.
+a_password_minato_cannot_use_is_refused() ->
+    [
+        ?assertEqual(
+            {Given, {error, {invalid_option, password}}},
+            {Given, shigoto_db:connection(#{user => shigoto, password => Given})}
+        )
+     || Given <- [
+            [$s, $e, $c | not_a_list()],
+            [16#110000, $x],
+            {env, ""},
+            {env, "PG=PASSWORD"},
+            {env, 42},
+            {file, ""},
+            {file, 42}
         ]
     ].
+
+-spec not_a_list() -> dynamic().
+not_a_list() -> ret.
 
 an_option_handed_on_is_one_minato_can_refuse() ->
     [

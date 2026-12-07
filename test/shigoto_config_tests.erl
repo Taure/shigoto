@@ -451,6 +451,7 @@ a_notifier_minato_will_not_connect_with_is_refused() ->
             {{invalid_option, timeout}, Notifier#{timeout => "5000"}},
             {{invalid_option, channel_binding}, Notifier#{channel_binding => required}},
             {{invalid_option, auth}, Notifier#{auth => scram_sha_256}},
+            {{invalid_option, password}, Notifier#{password => {env, "PG=PASSWORD"}}},
             {{missing_option, user}, maps:remove(user, Notifier)}
         ]
     ].
