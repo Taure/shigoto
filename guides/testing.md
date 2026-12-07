@@ -51,6 +51,10 @@ application:set_env(shigoto, testing_confirm_no_persistence, true).
   or persisting them.
 - `inline` runs each inserted job synchronously and keeps no row; a job that
   returns `{error, _}` raises `{shigoto_inline_job_failed, Worker, Reason}`.
+  It runs a worker whether or not `workers` lists it, so a worker left out
+  of `workers` passes here and is put back in production. Test the list
+  itself: assert that each worker your code inserts is in
+  `shigoto_config:workers()`.
 
 Assert on what your code enqueued with `m:shigoto_testing`:
 

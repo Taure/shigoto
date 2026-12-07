@@ -222,7 +222,7 @@ in the configuration and restart the node.
 
 | Option | Default | |
 |---|---|---|
-| `workers` | required | Modules that may run as workers, batch callbacks and cron workers. `[]` runs no job |
+| `workers` | required | Modules that may run as workers, batch callbacks and cron workers. `[]` runs no job, and needs `queues` and `fanout_queues` to be `[]` as well |
 | `encryption_write_format` | `v1` | `v1` is what 1.10 writes and reads. `v2` binds ciphertexts and also encrypts results and batch callback args, and 1.10 cannot read it: set it once every node runs this release and none will be rolled back, or the 1.10 nodes fail those jobs and in the end discard them. Planned to become the default in a later release |
 | `encryption_read_formats` | `[v1, v2]` | Frames that are opened. Drop `v1` once `shigoto:reencrypt/0` has rewritten everything |
 | `require_encrypted` | `false` | Refuse to run a job whose args or meta are plaintext (and, in `v2`, to hand on a plaintext result). Needs a key: with `true` and no key the application does not start (`{invalid, require_encrypted, no_encryption_key}`) |

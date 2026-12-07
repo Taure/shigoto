@@ -1,18 +1,27 @@
 # Upgrading
 
-## To 2.0
+## From 1.11 to 2.0
 
 2.0 makes three things that 1.x warned about into errors, and moves to minato
-2.0. Each of them stops a node at boot or a pool at start, not a job at run
-time, so a node that starts runs as before. Jobs in the table are not touched
-and there is no migration: 1.x and 2.0 nodes can run side by side.
+2.0. There is no migration from 1.11: jobs in the table are not touched and
+1.11 and 2.0 nodes can run side by side. From 1.10, do the steps of
+[From 1.10](#from-1-10) as well.
 
 ### Before you deploy
 
-1. **Workers.** Set `workers` to every worker, batch callback and cron worker
-   module the node runs. The application does not start without it:
-   `{shigoto_config, {invalid, workers, undefined}}`. `[]` is a node that only
-   inserts jobs.
+1. **Workers, on 1.11 first.** Set `workers` to every worker, batch callback
+   and cron worker module the node runs, and deploy that on 1.11, which honours
+   it. A module left out shows as a `shigoto_job_unknown_worker` warning while
+   the job is put back for a node that runs it. On 2.0 the application does not
+   start without the list: `{shigoto_config, {invalid, workers, undefined}}`,
+   and a job whose worker a node left out goes back again and again, then uses
+   up its attempts once no node runs it.
+
+   A node that only inserts jobs sets `{workers, []}` with `{queues, []}`, and
+   `{fanout_queues, []}` if it has them: `[]` with any queue is refused, since
+   that node would claim jobs it cannot run. It still needs the worker modules
+   loaded, since an insert reads a worker's `queue`, `priority`,
+   `max_attempts`, `unique` and `tags` from it.
 2. **Connection keys.** A key in a pool's, a listener's or the `notifier`'s
    map that is neither a connection option nor one of a kura repo's is
    refused: `{invalid_option, Key}`, or `{invalid_option, not_an_atom}`. 1.x
@@ -50,7 +59,7 @@ things in. Nothing here needs a change in a worker.
    it and a rollback to 1.10 loses nothing. The stronger `v2` format is opt-in,
    after the upgrade: step 6.
 2. **Workers.** Set `workers` to the list of your worker, batch callback and
-   cron worker modules. It is optional in 1.x and will be required in 2.0.
+   cron worker modules. It is optional in 1.x and required from 2.0.
 3. **Settings are checked.** Every setting is checked before anything starts,
    and the application does not start with one it cannot run with: a value of
    the wrong type (`poll_interval` as a string), an interval or timeout that is
@@ -252,8 +261,8 @@ and refused if minato does not take its value: a `timeout` of `"5000"` is
 A key that is none of them, such as `sslmode` or a misspelt `ssl_options`, is
 left out as before, and the connection is opened as if it had not been given.
 That is now said: each time a pool or a listener is started with such keys,
-`shigoto_connection_keys_not_read` is logged as a warning that names them. A
-later major release will refuse them. The keys of a kura repo's configuration
+`shigoto_connection_keys_not_read` is logged as a warning that names them.
+2.0 refuses them (see [From 1.11 to 2.0](#from-1-11-to-2-0)). The keys of a kura repo's configuration
 are not warned about.
 
 ### Connection poolers
