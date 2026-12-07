@@ -452,13 +452,13 @@ a_notifier_minato_will_not_connect_with_is_refused() ->
             {{invalid_option, channel_binding}, Notifier#{channel_binding => required}},
             {{invalid_option, auth}, Notifier#{auth => scram_sha_256}},
             {{invalid_option, password}, Notifier#{password => {env, "PG=PASSWORD"}}},
+            {{invalid_option, sslmode}, Notifier#{sslmode => require}},
             {{missing_option, user}, maps:remove(user, Notifier)}
         ]
     ].
 
 %% Whether the server can be reached is not asked: a notifier that cannot
-%% connect yet is tried again while the node runs. Nor is a key refused that
-%% is no option of a connection.
+%% connect yet is tried again while the node runs. A kura repo's keys pass.
 a_notifier_minato_takes_passes_the_check() ->
     application:set_env(shigoto, pool, some_pool),
     [
@@ -477,7 +477,7 @@ a_notifier_minato_takes_passes_the_check() ->
                 channel_binding => require,
                 timeout => 30000
             },
-            #{user => "shigoto", sslmode => require, pool_size => 5, pool => my_repo}
+            #{user => "shigoto", pool_size => 5, pool => my_repo}
         ]
     ].
 

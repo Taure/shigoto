@@ -88,8 +88,8 @@ options_test_() ->
         fun every_option_of_a_minato_connection_is_handed_on/0,
         fun a_password_minato_cannot_use_is_refused/0,
         fun an_option_handed_on_is_one_minato_can_refuse/0,
-        fun a_key_nothing_reads_is_warned_about_by_name/0,
-        fun a_key_of_a_pool_or_of_a_kura_repo_is_not_warned_about/0
+        fun a_key_nothing_reads_is_refused_by_name/0,
+        fun a_key_of_a_pool_or_of_a_kura_repo_is_taken/0
     ].
 
 tls_options_without_tls_start_no_pool() ->
@@ -253,34 +253,32 @@ an_option_handed_on_is_one_minato_can_refuse() ->
         ]
     ].
 
-%% `sslmode` is libpq's and `ssl_optons` is misspelt: neither is read, and
-%% the connection is opened without what they were meant to set. The warning
-%% names them and holds no value, nor a key that is not an atom.
-a_key_nothing_reads_is_warned_about_by_name() ->
-    Config = (nowhere())#{
-        sslmode => ~"require_and_verify",
-        ssl_optons => [{cacertfile, "/secret/ca.pem"}],
-        ~"secret_password" => true,
-        "secret_host" => true
-    },
-    Expected = [#{name => ?POOL, keys => [not_an_atom, ssl_optons, sslmode]}],
-    Pool = keys_not_read(fun() ->
-        {ok, _} = shigoto_db:start_pool(?POOL, Config),
-        minato:stop_pool(?POOL)
-    end),
-    Listener = keys_not_read(fun() ->
-        {ok, _} = shigoto_db:start_listener(?POOL, Config),
-        minato:stop_listener(?POOL)
-    end),
-    ?assertEqual(Expected, [maps:with([name, keys], Report) || Report <- Pool]),
-    ?assertEqual(Expected, [maps:with([name, keys], Report) || Report <- Listener]),
-    ?assertEqual(
-        nomatch, re:run(io_lib:format("~0tp", [Pool ++ Listener]), "secret|require_and_verify")
-    ).
+%% `sslmode` is libpq's and `ssl_optons` is misspelt: neither is read, so
+%% whoever wrote them believes the connection has what they set. Nothing is
+%% started, and the reason names the key and holds no value, nor a key that
+%% is not an atom.
+a_key_nothing_reads_is_refused_by_name() ->
+    [
+        begin
+            Config = maps:merge(nowhere(), Extra),
+            ?assertEqual({Extra, {error, Reason}}, {Extra, shigoto_db:start_pool(?POOL, Config)}),
+            ?assertEqual(undefined, whereis(?POOL)),
+            ?assertEqual(
+                {Extra, {error, Reason}}, {Extra, shigoto_db:start_listener(?POOL, Config)}
+            ),
+            ?assertEqual(undefined, whereis(?POOL))
+        end
+     || {Extra, Reason} <- [
+            {#{sslmode => ~"require_and_verify"}, {invalid_option, sslmode}},
+            {#{ssl_optons => [{cacertfile, "/secret/ca.pem"}]}, {invalid_option, ssl_optons}},
+            {#{~"secret_password" => true}, {invalid_option, not_an_atom}},
+            {#{"secret_host" => true}, {invalid_option, not_an_atom}}
+        ]
+    ].
 
 %% Every key shigoto or minato reads, and the keys of a kura repo's
 %% configuration, which is a map people hand to shigoto as it is.
-a_key_of_a_pool_or_of_a_kura_repo_is_not_warned_about() ->
+a_key_of_a_pool_or_of_a_kura_repo_is_taken() ->
     Config = (nowhere())#{
         hostname => "localhost",
         username => "postgres",
@@ -304,42 +302,34 @@ a_key_of_a_pool_or_of_a_kura_repo_is_not_warned_about() ->
         read_only => false,
         replicas => [],
         uuid_version => v7,
+        require_tenant => true,
         encryption => #{},
         keyring => kura_keyring_env,
+        encryption_write_format => v2,
+        strict_assoc_cast => true,
+        strict_locks => true,
+        telemetry_error_detail => false,
+        max_page_size => 100,
+        log => false,
+        migration_lock_timeout => 5000,
+        migration_lock_retry_interval => 100,
+        ensure_database => false,
+        migration_pool_ready_timeout => 5000,
+        migration_pool_ready_interval => 100,
+        pg_types => [],
+        query_cache_max_memory => 1048576,
+        query_cache_max_entry_size => 4096,
         queue_target => 50,
         queue_interval => 1000
     },
-    ?assertEqual(
-        [],
-        keys_not_read(fun() ->
-            {ok, _} = shigoto_db:start_pool(?POOL, Config),
-            ok = minato:stop_pool(?POOL),
-            {ok, _} = shigoto_db:start_listener(?POOL, Config),
-            minato:stop_listener(?POOL)
-        end)
-    ).
+    {ok, _} = shigoto_db:start_pool(?POOL, Config),
+    ok = minato:stop_pool(?POOL),
+    {ok, _} = shigoto_db:start_listener(?POOL, Config),
+    ok = minato:stop_listener(?POOL).
 
 %% A port nothing listens on: a pool and a listener start without a server.
 nowhere() ->
     (connection())#{port => 1}.
-
-keys_not_read(Fun) ->
-    ok = shigoto_log_probe:attach(),
-    try
-        ok = Fun(),
-        keys_not_read()
-    after
-        shigoto_log_probe:detach()
-    end.
-
-keys_not_read() ->
-    receive
-        {log, warning, #{msg := ~"shigoto_connection_keys_not_read"} = Report} ->
-            [Report | keys_not_read()];
-        {log, _Level, _Report} ->
-            keys_not_read()
-    after 0 -> []
-    end.
 
 connection() ->
     #{host => "localhost", database => "shigoto_test", user => "postgres", password => "root"}.
