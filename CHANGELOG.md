@@ -16,6 +16,8 @@ the pull request. CI fails a pull request whose file differs.
 
 - Take every repo key kura_postgres reads, from kura_keys/0
 
+## [2.0.0] - 2026-12-07
+
 ### Features
 
 - Shigoto 2.0 on minato 2.0, with workers required and unread connection keys refused (#72)
