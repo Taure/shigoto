@@ -170,11 +170,10 @@ opened through kura raises them the same way. A server error keeps only its
     frame_opts
 ]).
 -define(SPELLED, [host, hostname, database, user, username, password]).
-%% Keys that say nothing about a connection and are left out. `pool_size` is
-%% the pool's, read in `start_pool/2`. The rest are the keys of a kura repo's
-%% configuration, which is handed to shigoto as it is.
--define(NOT_A_CONNECTION_OPTION, [
-    pool_size,
+%% The keys of a kura repo's configuration, which is handed to shigoto as it
+%% is, as kura_postgres 2.0 has them: for a kura_postgres that does not export
+%% kura_keys/0.
+-define(KURA_POSTGRES_2_0_KEYS, [
     pool,
     pool_module,
     driver_module,
@@ -322,7 +321,8 @@ started: `sslmode`, or a misspelt `ssl_options`, is a setting somebody
 believes is in force. A key that is not an atom is refused as
 `{invalid_option, not_an_atom}`, so that a value written as a key is not
 repeated. The keys of a kura repo's configuration are left out, so that map
-can be given as it is.
+can be given as it is: those `kura_pool_minato:kura_keys/0` names when
+kura_postgres is loaded, so a key a later kura_postgres reads is left out too.
 
 minato refuses a connection it will not open as asked. No pool is started
 then, and the answer is minato's:
@@ -395,12 +395,26 @@ start_listener(Name, Config) ->
 connection(Config) when not is_map(Config) ->
     {error, {invalid_option, not_a_map}};
 connection(Config) ->
-    Read = ?SPELLED ++ ?AS_WRITTEN ++ ?NOT_A_CONNECTION_OPTION,
+    Read = [pool_size | ?SPELLED ++ ?AS_WRITTEN ++ kura_keys()],
     case lists:sort([Key || Key := _Value <- Config, not lists:member(Key, Read)]) of
         [Key | _More] when is_atom(Key) -> {error, {invalid_option, Key}};
         [_NotAnAtom | _More] -> {error, {invalid_option, not_an_atom}};
         [] -> read(Config)
     end.
+
+-spec kura_keys() -> [atom()].
+kura_keys() ->
+    case
+        code:ensure_loaded(?KURA_POOL) =:= {module, ?KURA_POOL} andalso
+            erlang:function_exported(?KURA_POOL, kura_keys, 0)
+    of
+        true -> listed(kura(?KURA_POOL, kura_keys, []));
+        false -> ?KURA_POSTGRES_2_0_KEYS
+    end.
+
+-spec listed(dynamic()) -> [atom()].
+listed(Keys) when is_list(Keys) -> [Key || Key <- Keys, is_atom(Key)];
+listed(_NotAList) -> ?KURA_POSTGRES_2_0_KEYS.
 
 -spec read(map()) ->
     {ok, map()} | {error, {invalid_option, atom()} | {missing_option, user}}.

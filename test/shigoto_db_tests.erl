@@ -90,7 +90,8 @@ options_test_() ->
         fun a_refused_password_starts_nothing_and_is_not_logged/0,
         fun an_option_handed_on_is_one_minato_can_refuse/0,
         fun a_key_nothing_reads_is_refused_by_name/0,
-        fun a_key_of_a_pool_or_of_a_kura_repo_is_taken/0
+        fun a_key_of_a_pool_or_of_a_kura_repo_is_taken/0,
+        fun every_key_kura_postgres_reads_is_taken/0
     ].
 
 tls_options_without_tls_start_no_pool() ->
@@ -328,6 +329,14 @@ a_key_nothing_reads_is_refused_by_name() ->
             {#{"secret_host" => true}, {invalid_option, not_an_atom}}
         ]
     ].
+
+every_key_kura_postgres_reads_is_taken() ->
+    Keys = kura_pool_minato:kura_keys(),
+    ?assertMatch([_ | _], Keys),
+    ?assertMatch(
+        {ok, #{user := ~"postgres"}},
+        shigoto_db:connection(maps:merge(maps:from_keys(Keys, x), nowhere()))
+    ).
 
 %% Every key shigoto or minato reads, and the keys of a kura repo's
 %% configuration, which is a map people hand to shigoto as it is.
