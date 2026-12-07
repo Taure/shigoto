@@ -53,7 +53,7 @@ Add to your deps:
 
 ```erlang
 {deps, [
-    {shigoto, "~> 1.10"}
+    {shigoto, "~> 2.0"}
 ]}.
 ```
 
@@ -64,6 +64,7 @@ the repo module, or the repo's `pool` key when kura's config sets one.
 ```erlang
 {shigoto, [
     {repo, my_app_repo},
+    {workers, [my_email_worker, my_cleanup_worker]},
     {queues, [{<<"default">>, 10}, {<<"emails">>, 5}]},
     {poll_interval, 5000},
     {cron, [
@@ -271,7 +272,7 @@ shigoto_sup (one_for_one)
 - [Telemetry](guides/telemetry.md)
 - [Context Propagation](guides/context-propagation.md)
 - [Testing](guides/testing.md)
-- [Upgrading from 1.10](guides/upgrading.md)
+- [Upgrading](guides/upgrading.md)
 
 ## Ecosystem
 

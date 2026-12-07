@@ -8,7 +8,7 @@ Add `shigoto` to your `rebar.config` dependencies:
 
 ```erlang
 {deps, [
-    {shigoto, "~> 1.10"}
+    {shigoto, "~> 2.0"}
 ]}.
 ```
 
@@ -19,7 +19,7 @@ Add `shigoto` to your `mix.exs`:
 ```elixir
 defp deps do
   [
-    {:shigoto, "~> 1.10"}
+    {:shigoto, "~> 2.0"}
   ]
 end
 ```
@@ -38,6 +38,7 @@ it with `pool`.
 ```erlang
 {shigoto, [
     {repo, my_app_repo},
+    {workers, [my_app_email_worker]},
     {queues, [{<<"default">>, 10}, {<<"mailers">>, 5}]},
     {poll_interval, 5000},
     {prune_after_days, 14},
@@ -71,7 +72,7 @@ config :shigoto,
 | `cron` | `[]` | Cron entries (see the [Cron](cron.md) guide) |
 | `middleware` | `[]` | Global middleware chain (see [Middleware](middleware.md)) |
 | `encryption_key` | `undefined` | 32-byte AES-256-GCM key (see [Encryption](encryption.md)) |
-| `workers` | `undefined` | Modules allowed to run as workers (see [Security](security.md)) |
+| `workers` | required | Modules allowed to run as workers, batch callbacks and cron workers; the application does not start without it (see [Security](security.md)) |
 | `heartbeat_interval` | `30000` | Heartbeat interval in ms for executing jobs; a job is stale after twice this without a heartbeat |
 | `rescue_interval` | `60000` | Milliseconds between the passes of a node that rescue stale jobs, release jobs waiting on a job that has ended, and settle finished batches. One process per node runs them, and only one node of a cluster at a time. Also how often a node that still looks for unique keys from before encryption checks whether one is left ([Encryption](encryption.md#unique-jobs)) |
 | `unrunnable_snooze_limit` | `20` | How many times in a row a node that cannot run a job (worker unknown there, or a resilience gate that does not answer) puts it back without using an attempt; the next time fails the attempt. `0` to `50` |

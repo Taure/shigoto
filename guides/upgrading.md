@@ -1,9 +1,49 @@
-# Upgrading from 1.10
+# Upgrading
+
+## To 2.0
+
+2.0 makes three things that 1.x warned about into errors, and moves to minato
+2.0. Each of them stops a node at boot or a pool at start, not a job at run
+time, so a node that starts runs as before. Jobs in the table are not touched
+and there is no migration: 1.x and 2.0 nodes can run side by side.
+
+### Before you deploy
+
+1. **Workers.** Set `workers` to every worker, batch callback and cron worker
+   module the node runs. The application does not start without it:
+   `{shigoto_config, {invalid, workers, undefined}}`. `[]` is a node that only
+   inserts jobs.
+2. **Connection keys.** A key in a pool's, a listener's or the `notifier`'s
+   map that is neither a connection option nor one of a kura repo's is
+   refused: `{invalid_option, Key}`, or `{invalid_option, not_an_atom}`. 1.x
+   logged `shigoto_connection_keys_not_read` for it and opened the connection
+   without it; take out each key that warning named.
+3. **minato 2.0, and kura_postgres 2.0 with it.** Only one version of minato
+   is in a build, so an application on kura moves to kura_postgres 2.0 in the
+   same step. Check `rebar.lock` for minato 2.0.0 or later.
+
+### What minato 2.0 changes through shigoto
+
+- A server that asks for MD5 or for the password itself is refused unless TLS
+  has verified the server or `auth` lists the method. A pool or notifier on
+  such a server stops connecting: move the server to SCRAM, or add
+  `auth => [scram_sha_256, md5]`. While no node connects no job is claimed,
+  but none is lost.
+- A server error comes back without its message and detail, which can quote
+  the row. shigoto already kept only `code`, `constraint` and severity; a
+  `pgsql_error` from `shigoto_db:query/4` now has `message => ~"redacted"`
+  too. `{minato, [{log_values, true}]}` brings them back, for an incident.
+- `password` also takes where it is, `{file, Path}` or `{env, Name}`, read on
+  each connect and never stored. An atom password, such as the `false` of an
+  unset variable, is refused, and so is a `user` or `database` that is not
+  text.
+
+## From 1.10
 
 What changes for an application that runs 1.10 today, and the order to do
 things in. Nothing here needs a change in a worker.
 
-## Before you deploy
+### Before you deploy
 
 1. **Encryption.** Nothing to set. With a key configured this release writes
    what 1.10 writes (`v1`) and reads both formats, so 1.10 nodes can run beside
@@ -23,7 +63,7 @@ things in. Nothing here needs a change in a worker.
    `{shigoto_config, {invalid, Setting, Value}}`. In 1.10 such a setting failed
    later, at a timer or in a statement.
 
-## Deploy
+### Deploy
 
 4. **Migration.** `shigoto_migration:up/1` runs on boot as before and takes
    the schema to version 7: a partial index for claiming replaces the old one,
@@ -41,7 +81,7 @@ things in. Nothing here needs a change in a worker.
 5. **Database role.** Run the migration as the role that owns the tables. See
    [Security](security.md#the-database-role).
 
-## After every node is upgraded
+### After every node is upgraded
 
 6. With a key configured, set `{encryption_write_format, v2}` on every node,
    once every node runs this release and you will not roll back to 1.10. See
@@ -59,7 +99,7 @@ things in. Nothing here needs a change in a worker.
 The steps for encryption are described in full in
 [Encryption](encryption.md#upgrading-encryption).
 
-## What behaves differently
+### What behaves differently
 
 Running a job:
 
@@ -134,7 +174,7 @@ The API:
 | `{require_encrypted, true}` without an encryption key | started, stored and ran plaintext | the application does not start: `{shigoto_config, {invalid, require_encrypted, no_encryption_key}}` |
 | `require_encrypted` or `instance` changed to something invalid while the application runs | read as `false`, and as no instance | `require_encrypted` is on unless it is `false`; an invalid `instance` raises `{shigoto_config, {invalid, instance, Value}}` where it is read: in the caller of a unique insert, and in the rescue, cron and staging passes, which fail until it is valid. See [Security](security.md#configuration-is-checked-at-boot) |
 
-## New, and off until you use it
+### New, and off until you use it
 
 - `encryption_write_format` `v2`: steps 6 to 9.
 - `on_dependency_failure`, per job or as a setting. See
@@ -159,7 +199,7 @@ New settings with a default: `on_discard_timeout` (60000),
 `notify_min_interval` (10). They are described
 in [Getting Started](getting-started.md).
 
-## minato 1.2
+### minato 1.2
 
 shigoto needs minato 1.2 or later; 1.10 ran on any 1.x. Used together with
 kura_postgres, it needs a kura_postgres release that accepts minato 1.2.
@@ -216,7 +256,7 @@ That is now said: each time a pool or a listener is started with such keys,
 later major release will refuse them. The keys of a kura repo's configuration
 are not warned about.
 
-## Connection poolers
+### Connection poolers
 
 Nothing changes here: shigoto ran behind PgBouncer in transaction mode before
 and does now. The conditions are written down in
