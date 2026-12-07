@@ -12,6 +12,33 @@ the pull request. CI fails a pull request whose file differs.
 
 ## [unreleased]
 
+### Bug Fixes
+
+- Hand the password to minato unconverted
+- Refuse an atom password and a user or database that is not text
+
+### Documentation
+
+- Upgrading to 2.0
+
+### Features
+
+- Run on minato 2.0, and take a password as {env, Name} or {file, Path}
+- Refuse a connection key nothing reads
+- Require workers
+
+### Testing
+
+- Find the claimed parent by id, not by its place in RETURNING
+
+## [1.11.2] - 2026-11-21
+
+### Documentation
+
+- Describe shigoto on Hex as an Oban alternative and add a GitHub link (#68)
+
+## [1.11.1] - 2026-11-21
+
 ### CI
 
 - Run CI weekly to catch dependency rot (#60)
@@ -35,10 +62,6 @@ the pull request. CI fails a pull request whose file differs.
 - Run jobs inside kura_sandbox (#69)
 
 ## [1.10.0] - 2026-11-06
-
-### Documentation
-
-- Describe shigoto on Hex as an Oban alternative and add a GitHub link
 
 ### Features
 
