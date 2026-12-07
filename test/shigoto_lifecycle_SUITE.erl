@@ -225,6 +225,7 @@ end_per_testcase(_TestCase, _Config) ->
     %% open it for the next.
     _ = application:stop(seki),
     [application:unset_env(shigoto, Key) || Key <- ?ENV_KEYS],
+    ok = shigoto_test_workers:restore(),
     ok = clean().
 
 env(TestCase) ->

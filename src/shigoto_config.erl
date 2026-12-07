@@ -354,16 +354,15 @@ require_encrypted() ->
     setting(require_encrypted, false) =/= false.
 
 -doc """
-The worker modules this node runs. Default: `undefined`, any module that
-exports `perform/1`. With a list, a job naming a module outside it fails with
-`unknown_worker` and the module is never loaded or called.
-
-Optional in 1.x and required from 2.0: set it now.
+The worker modules this node runs: worker, batch callback and cron worker
+modules. Required: the application does not start without it, since a job row
+could otherwise name any module that exports `perform/1`. A job naming a
+module outside the list fails with `unknown_worker` and the module is never
+loaded or called. `[]` runs no job, for a node that only inserts them.
 """.
--spec workers() -> [term()] | undefined.
+-spec workers() -> [term()].
 workers() ->
-    case application:get_env(shigoto, workers, undefined) of
-        undefined -> undefined;
+    case application:get_env(shigoto, workers, []) of
         Workers when is_list(Workers) -> Workers;
         _NotAList -> []
     end.
@@ -479,7 +478,7 @@ The readers of this module raise the same term, as
 `error({shigoto_config, {invalid, Setting, Value}})`, when a setting is changed
 to something invalid while the application runs. The few that do not raise
 fall back to the careful side: `require_encrypted` is on unless it is `false`,
-an invalid `workers` allows no worker and an invalid
+an unset or invalid `workers` allows no worker and an invalid
 `encryption_read_formats` reads nothing.
 """.
 -spec check() -> ok | {error, {shigoto_config, {invalid, atom(), term()}}}.
@@ -584,8 +583,6 @@ notifier_checked(Notifier) ->
 required_has_a_key(true, false) -> {error, {invalid, require_encrypted, no_encryption_key}};
 required_has_a_key(_Required, _HasAKey) -> ok.
 
-workers_checked(undefined) ->
-    ok;
 workers_checked(Workers) when is_list(Workers) ->
     case lists:all(fun erlang:is_atom/1, Workers) of
         true -> ok;

@@ -35,9 +35,9 @@ would otherwise be written 50 times over. The entry a rescue or a failed
 dependency adds is built by PostgreSQL, which keeps the first 255 characters
 of the name.
 
-Set `workers` in production. It is optional in 1.x and will be required in
-2.0. Without it every loaded module that exports `perform/1` can be run by
-whoever can insert a row:
+`workers` is required: the application does not start without it. Without the
+list every loaded module that exports `perform/1` could be run by whoever can
+insert a row:
 
 ```erlang
 {shigoto, [
@@ -205,8 +205,7 @@ contains a key: a key is described by its position in the list and what is
 wrong with it.
 
 With a key configured, `shigoto_plaintext_jobs_accepted` is logged once per
-boot while `require_encrypted` is not set, and `shigoto_workers_not_listed`
-while `workers` is not set.
+boot while `require_encrypted` is not set.
 
 A setting changed while the application runs (`application:set_env/3`, a
 release upgrade) is not checked again, so the two that guard something are
@@ -223,7 +222,7 @@ in the configuration and restart the node.
 
 | Option | Default | |
 |---|---|---|
-| `workers` | `undefined` | Modules that may run as workers. `undefined` allows every module that exports `perform/1`. Optional in 1.x, required from 2.0: set it now |
+| `workers` | required | Modules that may run as workers, batch callbacks and cron workers. `[]` runs no job |
 | `encryption_write_format` | `v1` | `v1` is what 1.10 writes and reads. `v2` binds ciphertexts and also encrypts results and batch callback args, and 1.10 cannot read it: set it once every node runs this release and none will be rolled back, or the 1.10 nodes fail those jobs and in the end discard them. Planned to become the default in a later release |
 | `encryption_read_formats` | `[v1, v2]` | Frames that are opened. Drop `v1` once `shigoto:reencrypt/0` has rewritten everything |
 | `require_encrypted` | `false` | Refuse to run a job whose args or meta are plaintext (and, in `v2`, to hand on a plaintext result). Needs a key: with `true` and no key the application does not start (`{invalid, require_encrypted, no_encryption_key}`) |

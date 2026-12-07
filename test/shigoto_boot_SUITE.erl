@@ -18,7 +18,7 @@
     a_node_that_requires_encryption_without_a_key_does_not_start/1,
     a_node_whose_notifier_minato_will_not_connect_with_does_not_start/1,
     a_node_whose_notifier_cannot_reach_its_server_starts/1,
-    a_node_with_a_key_and_no_list_of_workers_is_warned_about/1,
+    a_node_without_workers_does_not_start/1,
     every_column_is_an_atom_once_the_database_module_is_loaded/1
 ]).
 
@@ -39,7 +39,7 @@ all() ->
         a_node_that_requires_encryption_without_a_key_does_not_start,
         a_node_whose_notifier_minato_will_not_connect_with_does_not_start,
         a_node_whose_notifier_cannot_reach_its_server_starts,
-        a_node_with_a_key_and_no_list_of_workers_is_warned_about,
+        a_node_without_workers_does_not_start,
         every_column_is_an_atom_once_the_database_module_is_loaded
     ].
 
@@ -74,7 +74,7 @@ end_per_testcase(_TestCase, _Config) ->
     application:unset_env(kernel, shutdown_timeout),
     application:unset_env(shigoto, require_encrypted),
     application:unset_env(shigoto, encryption_key),
-    application:unset_env(shigoto, workers),
+    ok = shigoto_test_workers:restore(),
     ok = shigoto_migration:up(?POOL).
 
 %% A key that was meant to come from a secret and did not.
@@ -131,30 +131,19 @@ not_listening_reported() ->
     after 0 -> []
     end.
 
-a_node_with_a_key_and_no_list_of_workers_is_warned_about(_Config) ->
-    Warned = fun() ->
-        {ok, _} = application:ensure_all_started(shigoto),
-        Reports = unlisted_reports(),
-        ok = application:stop(shigoto),
-        Reports
-    end,
-    ok = shigoto_log_probe:attach(),
-    try
-        ?assertEqual([], Warned()),
-        application:set_env(shigoto, encryption_key, binary:copy(<<7>>, 32)),
-        ?assertMatch([#{action := _}], Warned()),
-        application:set_env(shigoto, workers, [shigoto_test_worker]),
-        ?assertEqual([], Warned())
-    after
-        shigoto_log_probe:detach()
-    end.
-
-unlisted_reports() ->
-    receive
-        {log, warning, #{msg := ~"shigoto_workers_not_listed"} = Report} ->
-            [Report | unlisted_reports()]
-    after 300 -> []
-    end.
+%% Without the list a job row could name any module that exports perform/1.
+a_node_without_workers_does_not_start(_Config) ->
+    ok = application:unset_env(shigoto, workers),
+    ?assertMatch(
+        {error,
+            {shigoto, {
+                {shigoto_config, {invalid, workers, undefined}},
+                {shigoto_app, start, _}
+            }}},
+        application:ensure_all_started(shigoto)
+    ),
+    ok = application:set_env(shigoto, workers, []),
+    {ok, _} = application:ensure_all_started(shigoto).
 
 %% A client that makes no atom for a name the server sends answers a column
 %% under an atom only where the atom exists already. A node that has loaded

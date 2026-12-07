@@ -12,6 +12,7 @@ back) is caught up on the first pass after they start.
 ```erlang
 {shigoto, [
     {pool, my_app_db},
+    {workers, [cleanup_worker, sync_worker, report_worker]},
     {cron, [
         {<<"daily_cleanup">>, <<"0 2 * * *">>, cleanup_worker, #{<<"days">> => 30}},
         {<<"hourly_sync">>, <<"0 * * * *">>, sync_worker, #{}},

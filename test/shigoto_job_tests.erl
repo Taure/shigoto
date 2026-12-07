@@ -373,5 +373,8 @@ job(Worker, Args, Meta) ->
 
 set(Env) ->
     [application:unset_env(shigoto, Key) || Key <- ?ENV],
-    [application:set_env(shigoto, Key, Value) || Key := Value <- Env],
+    [
+        application:set_env(shigoto, Key, Value)
+     || Key := Value <- maps:merge(#{workers => shigoto_test_workers:all()}, Env)
+    ],
     ok.

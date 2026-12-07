@@ -11,6 +11,7 @@ start(Env) ->
     {ok, _} = application:ensure_all_started(minato),
     ok = shigoto_test_repo:start(),
     _ = application:load(shigoto),
+    ok = shigoto_test_workers:restore(),
     _ = [application:set_env(shigoto, Key, Value) || Key := Value <- Env],
     {ok, _} = application:ensure_all_started(shigoto),
     ok.

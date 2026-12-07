@@ -39,7 +39,8 @@
 ]).
 
 config_test_() ->
-    {foreach, fun unset/0, fun(_) -> unset() end, [
+    {foreach, fun restored/0, fun(_) -> restored() end, [
+        fun workers_are_required/0,
         fun defaults_when_nothing_is_set/0,
         fun a_setting_of_the_wrong_type_fails_by_name/0,
         fun a_pool_that_is_not_set_fails_by_name/0,
@@ -70,7 +71,21 @@ unset() ->
     [application:unset_env(shigoto, Setting) || Setting <- ?SETTINGS],
     ok.
 
+restored() ->
+    ok = unset(),
+    shigoto_test_workers:restore().
+
+%% Without the list a job row could name any module that exports perform/1.
+workers_are_required() ->
+    ok = application:set_env(shigoto, pool, some_pool),
+    ok = application:unset_env(shigoto, workers),
+    ?assertEqual({error, {shigoto_config, {invalid, workers, undefined}}}, shigoto_config:check()),
+    ?assertEqual([], shigoto_config:workers()),
+    ok = application:set_env(shigoto, workers, []),
+    ?assertEqual(ok, shigoto_config:check()).
+
 defaults_when_nothing_is_set() ->
+    ok = unset(),
     ?assertEqual([{~"default", 10}], shigoto_config:queues()),
     ?assertEqual([], shigoto_config:fanout_queues()),
     ?assertEqual(5000, shigoto_config:poll_interval()),
@@ -202,7 +217,8 @@ every_setting_is_checked_before_anything_starts() ->
                 {Setting, {error, {shigoto_config, {invalid, Setting, refused(Setting, Value)}}}},
                 {Setting, shigoto_config:check()}
             ),
-            application:unset_env(shigoto, Setting)
+            application:unset_env(shigoto, Setting),
+            shigoto_test_workers:restore()
         end
      || {Setting, Value} <- Refused
     ],
@@ -268,6 +284,7 @@ a_refused_key_is_named_by_its_position() ->
     ).
 
 every_default_is_the_documented_one() ->
+    ok = unset(),
     ?assertEqual(1000, shigoto_config:stage_interval()),
     ?assertEqual(30000, shigoto_config:heartbeat_interval()),
     ?assertEqual(60000, shigoto_config:rescue_interval()),
@@ -282,7 +299,7 @@ every_default_is_the_documented_one() ->
     ?assertEqual(v1, shigoto_config:encryption_write_format()),
     ?assertEqual([v1, v2], shigoto_config:encryption_read_formats()),
     ?assertEqual(false, shigoto_config:require_encrypted()),
-    ?assertEqual(undefined, shigoto_config:workers()),
+    ?assertEqual([], shigoto_config:workers()),
     ?assertEqual(undefined, shigoto_config:instance()),
     ?assertEqual(disabled, shigoto_config:testing_mode()).
 
