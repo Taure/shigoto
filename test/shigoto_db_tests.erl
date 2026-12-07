@@ -255,8 +255,15 @@ a_refused_password_starts_nothing_and_is_not_logged() ->
                 ),
                 ?assertEqual(undefined, whereis(?POOL))
             end
-         || Password <- [[16#110000 | "tok-SECRET"], ["tok-SECRET" | not_a_list()]]
-        ]
+         || Password <- ["tok-SECRET" ++ [16#110000], ["tok-SECRET" | not_a_list()]]
+        ],
+        Proplist = not_a_map(maps:to_list((nowhere())#{password => "tok-SECRET"})),
+        ?assertEqual(
+            {error, {invalid_option, not_a_map}}, shigoto_db:start_pool(?POOL, Proplist)
+        ),
+        ?assertEqual(
+            {error, {invalid_option, not_a_map}}, shigoto_db:start_listener(?POOL, Proplist)
+        )
     after
         shigoto_log_probe:detach()
     end,
@@ -267,6 +274,9 @@ logged() ->
         {log, _Level, Report} -> [Report | logged()]
     after 100 -> []
     end.
+
+-spec not_a_map(list()) -> dynamic().
+not_a_map(List) -> List.
 
 -spec not_a_list() -> dynamic().
 not_a_list() -> ret.

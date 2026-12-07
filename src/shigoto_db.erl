@@ -390,8 +390,10 @@ start_listener(Name, Config) ->
 %% A key nothing reads changes nothing, and whoever wrote `sslmode`, or
 %% misspelt `ssl_options`, believes it did. A key that is not an atom is not
 %% repeated: a map written the wrong way round has its values for keys.
--spec connection(map()) ->
+-spec connection(term()) ->
     {ok, map()} | {error, {invalid_option, atom()} | {missing_option, user}}.
+connection(Config) when not is_map(Config) ->
+    {error, {invalid_option, not_a_map}};
 connection(Config) ->
     Read = ?SPELLED ++ ?AS_WRITTEN ++ ?NOT_A_CONNECTION_OPTION,
     case lists:sort([Key || Key := _Value <- Config, not lists:member(Key, Read)]) of
