@@ -16,10 +16,13 @@ the pull request. CI fails a pull request whose file differs.
 
 - Hand the password to minato unconverted
 - Refuse an atom password and a user or database that is not text
+- Refuse a connection that is not a map without raising
+- Refuse workers [] beside a queue, and an improper workers list
 
 ### Documentation
 
 - Upgrading to 2.0
+- Set workers on 1.11 first, and what an insert-only node sets
 
 ### Features
 
