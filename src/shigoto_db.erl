@@ -307,10 +307,10 @@ Start a pool from shigoto's configuration.
 Takes what shigoto and its users already write - `host`, `port`, `database`,
 `user`, `password`, `pool_size` - and gives minato what it takes.
 
-`host` (or `hostname`), `database`, `user` (or `username`) and `password` are
-taken as strings, binaries or atoms, and `password` also as a fun of no
-arguments, `{env, Name}` or `{file, Path}`, read on each connect and never
-stored. Every other option of a minato connection is handed on as it was
+`host` (or `hostname`), `database` and `user` (or `username`) are taken as
+strings, binaries or atoms. `password` is taken as a string or a binary, a fun
+of no arguments, `{env, Name}` or `{file, Path}`, read on each connect and
+never stored; an atom, such as the `false` of an unset variable, is refused. Every other option of a minato connection is handed on as it was
 written: `port`, `ssl`, `ssl_options`, `auth`, `channel_binding`, `timeout`,
 `connect_timeout`, `cancel_timeout`, `socket_options`, `parameters`,
 `transport`, `prepared_statements` and `frame_opts`. What each does is in
@@ -405,12 +405,19 @@ connection(Config) ->
 read(Config) ->
     case maps:fold(fun connection/3, #{}, Config) of
         #{user := _} = Connection ->
-            case minato_conn:validate(Connection) of
-                ok -> {ok, Connection};
-                {error, Reason} -> {error, Reason}
+            case [K || K := V <- maps:with([user, database], Connection), not is_binary(V)] of
+                [Key | _More] -> {error, {invalid_option, Key}};
+                [] -> validated(Connection)
             end;
         _NoUser ->
             {error, {missing_option, user}}
+    end.
+
+-spec validated(map()) -> {ok, map()} | {error, {invalid_option, atom()}}.
+validated(Connection) ->
+    case minato_conn:validate(Connection) of
+        ok -> {ok, Connection};
+        {error, Reason} -> {error, Reason}
     end.
 
 -spec started(supervisor:startchild_ret()) -> {ok, pid()} | {error, term()}.
@@ -857,21 +864,23 @@ connection(Key, Value, Connection) ->
         false -> Connection
     end.
 
-%% The password is handed to minato unconverted, an atom apart: minato seals
-%% it and refuses one that is not text without the value, where a failed
-%% conversion here would raise with the password in its arguments.
+%% The password is handed to minato unconverted: minato seals it and refuses
+%% one that is not text without the value, where a failed conversion here
+%% would raise with the password in its arguments. An atom is refused too, so
+%% that `os:getenv/1`'s `false` is not taken for a password.
 -spec password(dynamic()) -> dynamic().
 password({env, Name}) -> {env, text(Name)};
 password({file, Path}) when is_atom(Path) -> {file, atom_to_list(Path)};
-password(Value) when is_atom(Value) -> atom_to_binary(Value);
 password(Value) -> Value.
 
 -spec text(dynamic()) -> dynamic().
 text(Value) when is_atom(Value) -> atom_to_list(Value);
 text(Value) when is_binary(Value) ->
-    case unicode:characters_to_list(Value) of
+    try unicode:characters_to_list(Value) of
         Text when is_list(Text) -> Text;
         _NotText -> Value
+    catch
+        error:badarg -> Value
     end;
 text(Value) ->
     Value.
@@ -879,9 +888,11 @@ text(Value) ->
 -spec utf8(dynamic()) -> dynamic().
 utf8(Value) when is_atom(Value) -> atom_to_binary(Value);
 utf8(Value) when is_list(Value) ->
-    case unicode:characters_to_binary(Value) of
+    try unicode:characters_to_binary(Value) of
         Text when is_binary(Text) -> Text;
         _NotText -> Value
+    catch
+        error:badarg -> Value
     end;
 utf8(Value) ->
     Value.

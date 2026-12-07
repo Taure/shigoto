@@ -87,6 +87,7 @@ options_test_() ->
         fun a_name_minato_keeps_for_itself_is_no_pool/0,
         fun every_option_of_a_minato_connection_is_handed_on/0,
         fun a_password_minato_cannot_use_is_refused/0,
+        fun a_refused_password_starts_nothing_and_is_not_logged/0,
         fun an_option_handed_on_is_one_minato_can_refuse/0,
         fun a_key_nothing_reads_is_refused_by_name/0,
         fun a_key_of_a_pool_or_of_a_kura_repo_is_taken/0
@@ -198,8 +199,7 @@ every_option_of_a_minato_connection_is_handed_on() ->
             {{env, <<"PGä"/utf8>>}, {env, "PGä"}},
             {{file, "/run/secrets/db"}, {file, "/run/secrets/db"}},
             {{file, 'secret.txt'}, {file, "secret.txt"}},
-            {"päss€", "päss€"},
-            {secret, ~"secret"}
+            {"päss€", "päss€"}
         ]
     ],
     ?assertMatch(
@@ -222,9 +222,51 @@ a_password_minato_cannot_use_is_refused() ->
             {env, "PG=PASSWORD"},
             {env, 42},
             {file, ""},
-            {file, 42}
+            {file, 42},
+            false,
+            undefined,
+            secret
+        ]
+    ],
+    [
+        ?assertEqual(
+            {Key, {error, {invalid_option, Key}}},
+            {Key, shigoto_db:connection(#{user => shigoto, Key => Value})}
+        )
+     || {Key, Value} <- [
+            {user, [$a | not_a_list()]},
+            {user, [~"a", b]},
+            {database, [$d | not_a_list()]},
+            {database, [16#110000]}
         ]
     ].
+
+a_refused_password_starts_nothing_and_is_not_logged() ->
+    ok = shigoto_log_probe:attach(),
+    try
+        [
+            begin
+                Config = (nowhere())#{password => Password},
+                ?assertEqual(
+                    {error, {invalid_option, password}}, shigoto_db:start_pool(?POOL, Config)
+                ),
+                ?assertEqual(
+                    {error, {invalid_option, password}}, shigoto_db:start_listener(?POOL, Config)
+                ),
+                ?assertEqual(undefined, whereis(?POOL))
+            end
+         || Password <- [[16#110000 | "tok-SECRET"], ["tok-SECRET" | not_a_list()]]
+        ]
+    after
+        shigoto_log_probe:detach()
+    end,
+    ?assertEqual(nomatch, string:find(io_lib:format("~0tp", [logged()]), "tok-SECRET")).
+
+logged() ->
+    receive
+        {log, _Level, Report} -> [Report | logged()]
+    after 100 -> []
+    end.
 
 -spec not_a_list() -> dynamic().
 not_a_list() -> ret.

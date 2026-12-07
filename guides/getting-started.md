@@ -112,8 +112,8 @@ connection, and what each does is in minato's
 | `frame_opts` | `#{max_message_length => Bytes}`, for a single message above 64 MB |
 | `pool_size` | `start_pool/2` only: the most connections the pool holds. `10` unless given |
 
-`host`, `database`, `user` and `password` are taken as strings, binaries or
-atoms. Everything else is handed to minato as it was written.
+`host`, `database` and `user` are taken as strings, binaries or atoms, and
+`password` as a string or a binary. Everything else is handed to minato as it was written.
 
 Any other key is refused with `{error, {invalid_option, Key}}` and nothing is
 started: `sslmode => require`, or `ssl_optons` for `ssl_options`, would
