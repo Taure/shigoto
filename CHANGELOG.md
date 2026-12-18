@@ -15,6 +15,7 @@ the pull request. CI fails a pull request whose file differs.
 ### Bug Fixes
 
 - Answer claimed jobs in the order they are claimed
+- Take a round of the fair claim by priority
 
 ## [2.0.3] - 2026-12-18
 
