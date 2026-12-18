@@ -15,6 +15,7 @@ the pull request. CI fails a pull request whose file differs.
 ### Testing
 
 - Spend 55 seconds less on a run
+- Name the cases a short run leaves out in one place
 
 ## [2.0.2] - 2026-12-18
 
