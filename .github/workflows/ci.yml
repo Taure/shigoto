@@ -12,13 +12,16 @@ on:
 
 jobs:
   ci:
-    uses: Taure/erlang-ci/.github/workflows/ci.yml@v2.1.7
+    # Pinned to the branch of Taure/erlang-ci#93 until it is released.
+    uses: Taure/erlang-ci/.github/workflows/ci.yml@6bd74e660b52e8b24c4d21b51b2b3a7936036bd3
     permissions:
       contents: write
       pull-requests: write
     with:
       version-file: '.tool-versions'
       enable-ct: true
+      # Three jobs of about equal run time, planned from proctor.timings.
+      ct-shards: 3
       enable-ex-doc: true
       enable-hank: true
       enable-audit: false
