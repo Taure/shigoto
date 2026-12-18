@@ -1,0 +1,10 @@
+ct test/shigoto_bench_SUITE 27136
+ct test/shigoto_boot_SUITE 48051
+ct test/shigoto_cluster_SUITE 3519
+ct test/shigoto_core_SUITE 1456
+ct test/shigoto_cron_SUITE 2158
+ct test/shigoto_features_SUITE 1838
+ct test/shigoto_integration_SUITE 41822
+ct test/shigoto_kura_SUITE 2791
+ct test/shigoto_lifecycle_SUITE 62002
+ct test/shigoto_security_SUITE 42933
