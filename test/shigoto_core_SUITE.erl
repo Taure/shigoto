@@ -43,6 +43,10 @@
     %% Edge cases
     test_claim_respects_priority/1,
     test_claim_respects_scheduled_at/1,
+    test_claim_answers_in_claim_order/1,
+    test_claim_takes_equal_jobs_oldest_first/1,
+    test_fair_claim_answers_in_claim_order/1,
+    test_fair_claim_takes_equal_jobs_oldest_first/1,
     test_snooze_preserves_attempt_count/1,
     test_snooze_does_not_use_up_attempts/1,
     test_claim_never_exceeds_limit/1,
@@ -89,6 +93,10 @@ all() ->
         test_search_combined_filters,
         test_claim_respects_priority,
         test_claim_respects_scheduled_at,
+        test_claim_answers_in_claim_order,
+        test_claim_takes_equal_jobs_oldest_first,
+        test_fair_claim_answers_in_claim_order,
+        test_fair_claim_takes_equal_jobs_oldest_first,
         test_snooze_preserves_attempt_count,
         test_snooze_does_not_use_up_attempts,
         test_claim_never_exceeds_limit,
@@ -556,6 +564,34 @@ test_claim_respects_scheduled_at(_Config) ->
     %% Should not be claimable
     {ok, []} = shigoto_repo:claim_jobs(?POOL, <<"default">>, 10).
 
+test_claim_answers_in_claim_order(_Config) ->
+    Ids = [queued(#{priority => Priority}) || Priority <- [0, 5, 10]],
+    {ok, Claimed} = shigoto_repo:claim_jobs(?POOL, ~"default", 10),
+    ?assertEqual(lists:reverse(Ids), [Id || #{id := Id} <- Claimed]).
+
+test_claim_takes_equal_jobs_oldest_first(_Config) ->
+    Ids = [queued(#{}) || _ <- lists:seq(1, 3)],
+    ok = rewritten(lists:reverse(Ids)),
+    {ok, Together} = shigoto_repo:claim_jobs(?POOL, ~"default", 2),
+    {ok, Last} = shigoto_repo:claim_jobs(?POOL, ~"default", 2),
+    ?assertEqual(Ids, [Id || #{id := Id} <- Together ++ Last]).
+
+test_fair_claim_answers_in_claim_order(_Config) ->
+    First = queued(#{partition_key => ~"a"}),
+    Second = queued(#{partition_key => ~"a"}),
+    Other = queued(#{partition_key => ~"b"}),
+    {ok, Claimed} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 10),
+    ?assertEqual([First, Other, Second], [Id || #{id := Id} <- Claimed]).
+
+test_fair_claim_takes_equal_jobs_oldest_first(_Config) ->
+    Ids = [queued(#{partition_key => ~"a"}) || _ <- lists:seq(1, 3)],
+    ok = rewritten(lists:reverse(Ids)),
+    Claimed = [
+        Id
+     || _ <- Ids, {ok, [#{id := Id}]} <- [shigoto_repo:claim_jobs_fair(?POOL, ~"default", 1)]
+    ],
+    ?assertEqual(Ids, Claimed).
+
 test_snooze_preserves_attempt_count(_Config) ->
     {ok, #{} = Job} = shigoto_repo:insert_job(
         ?POOL, #{worker => shigoto_snooze_worker, args => #{}}, #{}
@@ -781,6 +817,25 @@ test_debounce_resets_scheduled_at(_Config) ->
 %%----------------------------------------------------------------------
 %% Helpers
 %%----------------------------------------------------------------------
+
+queued(Extra) ->
+    {ok, #{id := JobId}} = shigoto_repo:insert_job(
+        ?POOL, Extra#{worker => shigoto_test_worker, args => #{}}, #{}
+    ),
+    JobId.
+
+%% The jobs get one `scheduled_at`, and their rows are written again in the
+%% order given, so that order is the one a scan of the table finds them in.
+rewritten(Ids) ->
+    _ = [
+        #{} = shigoto_db:query(
+            ?POOL,
+            ~"UPDATE shigoto_jobs SET scheduled_at = '2020-01-01T00:00:00Z' WHERE id = $1",
+            [Id]
+        )
+     || Id <- Ids
+    ],
+    ok.
 
 failed_once(Extra) ->
     {ok, #{id := JobId}} = shigoto_repo:insert_job(

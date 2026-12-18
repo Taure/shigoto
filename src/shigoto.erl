@@ -338,7 +338,11 @@ retry(JobId) ->
 retry(Pool, JobId) ->
     shigoto_repo:retry_job(Pool, JobId).
 
--doc "Drain a queue synchronously: claim and run its due jobs until none are left. Useful for testing.".
+-doc """
+Drain a queue synchronously: claim and run its due jobs until none are left,
+one at a time in the order `shigoto_repo:claim_jobs/3` takes them. Useful for
+testing.
+""".
 -spec drain_queue(binary()) -> ok.
 drain_queue(Queue) ->
     drain_queue(Queue, #{}).

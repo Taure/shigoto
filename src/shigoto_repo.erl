@@ -437,6 +437,10 @@ passed and it waits on no dependency. A failed job is `retryable` until the
 backoff written to its `scheduled_at` is over, and is then claimed like any
 other.
 
+The jobs with the highest `priority` are taken first, of those the ones with
+the earliest `scheduled_at`, and of those the ones with the lowest `id`, which
+is the one inserted first. The list answered is in that order.
+
 The jobs are answered as they are stored: with an encryption key configured
 their `args` and `meta` are still ciphertext. They are decrypted for the run
 of the job, once the worker the row names has been checked, and for reading by
@@ -451,28 +455,37 @@ subquery for every outer row, and each rescan locks and returns more rows.
 claim_jobs(Pool, Queue, Limit) ->
     SQL =
         ~"""
-        UPDATE shigoto_jobs SET
-          state = 'executing',
-          attempted_at = now(),
-          heartbeat_at = now(),
-          attempt = attempt + 1
-        WHERE id = ANY(ARRAY(
-          SELECT id FROM shigoto_jobs
-          WHERE queue = $1
-          AND state IN ('available', 'retryable')
-          AND scheduled_at <= now()
-          AND depends_on = '{}'
-          ORDER BY priority DESC, scheduled_at ASC
-          LIMIT $2
-          FOR UPDATE SKIP LOCKED
-        )) RETURNING *
+        WITH claimed AS (
+          UPDATE shigoto_jobs SET
+            state = 'executing',
+            attempted_at = now(),
+            heartbeat_at = now(),
+            attempt = attempt + 1
+          WHERE id = ANY(ARRAY(
+            SELECT id FROM shigoto_jobs
+            WHERE queue = $1
+            AND state IN ('available', 'retryable')
+            AND scheduled_at <= now()
+            AND depends_on = '{}'
+            ORDER BY priority DESC, scheduled_at ASC, id ASC
+            LIMIT $2
+            FOR UPDATE SKIP LOCKED
+          )) RETURNING *
+        )
+        SELECT * FROM claimed ORDER BY priority DESC, scheduled_at ASC, id ASC
         """,
     case query(Pool, SQL, [Queue, Limit]) of
         #{rows := Rows} -> {ok, Rows};
         {error, _} = Err -> Err
     end.
 
--doc "Claim due jobs with fair partition interleaving. One job per partition first, then fill.".
+-doc """
+Claim due jobs with fair partition interleaving. One job per partition first, then fill.
+
+Within a partition the jobs are taken in the order of `claim_jobs/3`. The list
+answered has the first job of every partition, by `id`, then the second of
+every partition, and so on.
+""".
 -spec claim_jobs_fair(atom(), binary(), pos_integer()) -> {ok, [map()]} | {error, term()}.
 claim_jobs_fair(Pool, Queue, Limit) ->
     %% Two-phase: first get fair-ordered IDs via window function, then lock and update.
@@ -483,20 +496,24 @@ claim_jobs_fair(Pool, Queue, Limit) ->
           SELECT id,
             ROW_NUMBER() OVER (
               PARTITION BY COALESCE(partition_key, 'null_' || id::text)
-              ORDER BY priority DESC, scheduled_at ASC
+              ORDER BY priority DESC, scheduled_at ASC, id ASC
             ) as rn
           FROM shigoto_jobs
           WHERE queue = $1 AND state IN ('available', 'retryable') AND scheduled_at <= now()
           AND depends_on = '{}'
         ),
         to_claim AS (
-          SELECT id FROM ranked ORDER BY rn, id LIMIT $2
+          SELECT id, rn FROM ranked ORDER BY rn, id LIMIT $2
+        ),
+        claimed AS (
+          UPDATE shigoto_jobs SET
+            state = 'executing', attempted_at = now(), heartbeat_at = now(), attempt = attempt + 1
+          WHERE id IN (SELECT id FROM to_claim)
+          AND state IN ('available', 'retryable')
+          RETURNING *
         )
-        UPDATE shigoto_jobs SET
-          state = 'executing', attempted_at = now(), heartbeat_at = now(), attempt = attempt + 1
-        WHERE id IN (SELECT id FROM to_claim)
-        AND state IN ('available', 'retryable')
-        RETURNING *
+        SELECT claimed.* FROM claimed JOIN to_claim USING (id)
+        ORDER BY to_claim.rn, claimed.id
         """,
     case query(Pool, SQL, [Queue, Limit]) of
         #{rows := Rows} -> {ok, Rows};
