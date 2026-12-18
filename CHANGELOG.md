@@ -15,6 +15,7 @@ the pull request. CI fails a pull request whose file differs.
 ### CI
 
 - Split Common Test across three jobs
+- Pin erlang-ci to v2.5.0
 
 ## [2.0.1] - 2026-12-07
 
