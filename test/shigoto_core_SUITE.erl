@@ -47,6 +47,7 @@
     test_claim_takes_equal_jobs_oldest_first/1,
     test_fair_claim_answers_in_claim_order/1,
     test_fair_claim_takes_equal_jobs_oldest_first/1,
+    test_fair_claim_takes_a_round_by_priority/1,
     test_snooze_preserves_attempt_count/1,
     test_snooze_does_not_use_up_attempts/1,
     test_claim_never_exceeds_limit/1,
@@ -97,6 +98,7 @@ all() ->
         test_claim_takes_equal_jobs_oldest_first,
         test_fair_claim_answers_in_claim_order,
         test_fair_claim_takes_equal_jobs_oldest_first,
+        test_fair_claim_takes_a_round_by_priority,
         test_snooze_preserves_attempt_count,
         test_snooze_does_not_use_up_attempts,
         test_claim_never_exceeds_limit,
@@ -591,6 +593,15 @@ test_fair_claim_takes_equal_jobs_oldest_first(_Config) ->
      || _ <- Ids, {ok, [#{id := Id}]} <- [shigoto_repo:claim_jobs_fair(?POOL, ~"default", 1)]
     ],
     ?assertEqual(Ids, Claimed).
+
+test_fair_claim_takes_a_round_by_priority(_Config) ->
+    Low = queued(#{partition_key => ~"a", priority => 0}),
+    Next = queued(#{partition_key => ~"b", priority => 10}),
+    Loose = queued(#{priority => 5}),
+    High = queued(#{partition_key => ~"b", priority => 10}),
+    {ok, [#{id := First}]} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 1),
+    {ok, Rest} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 10),
+    ?assertEqual([Next, High, Loose, Low], [First | [Id || #{id := Id} <- Rest]]).
 
 test_snooze_preserves_attempt_count(_Config) ->
     {ok, #{} = Job} = shigoto_repo:insert_job(

@@ -438,8 +438,10 @@ backoff written to its `scheduled_at` is over, and is then claimed like any
 other.
 
 The jobs with the highest `priority` are taken first, of those the ones with
-the earliest `scheduled_at`, and of those the ones with the lowest `id`, which
-is the one inserted first. The list answered is in that order.
+the earliest `scheduled_at`, and of those the ones with the lowest `id`. Ids
+are drawn as jobs are inserted, not as their transactions commit, so a job
+inserted in a long transaction can show up after one with a higher id has
+been claimed. The list answered is in that order.
 
 The jobs are answered as they are stored: with an encryption key configured
 their `args` and `meta` are still ciphertext. They are decrypted for the run
@@ -482,9 +484,11 @@ claim_jobs(Pool, Queue, Limit) ->
 -doc """
 Claim due jobs with fair partition interleaving. One job per partition first, then fill.
 
-Within a partition the jobs are taken in the order of `claim_jobs/3`. The list
-answered has the first job of every partition, by `id`, then the second of
-every partition, and so on.
+Within a partition the jobs are taken in the order of `claim_jobs/3`. The
+first job of every partition makes up the first round, the second of every
+partition the next, and so on; a job without a `partition_key` is a partition
+of its own. Rounds are taken in turn and the jobs of one round in the order of
+`claim_jobs/3`, and the list answered is in that order.
 """.
 -spec claim_jobs_fair(atom(), binary(), pos_integer()) -> {ok, [map()]} | {error, term()}.
 claim_jobs_fair(Pool, Queue, Limit) ->
@@ -493,7 +497,7 @@ claim_jobs_fair(Pool, Queue, Limit) ->
     SQL =
         ~"""
         WITH ranked AS (
-          SELECT id,
+          SELECT id, priority, scheduled_at,
             ROW_NUMBER() OVER (
               PARTITION BY COALESCE(partition_key, 'null_' || id::text)
               ORDER BY priority DESC, scheduled_at ASC, id ASC
@@ -503,7 +507,8 @@ claim_jobs_fair(Pool, Queue, Limit) ->
           AND depends_on = '{}'
         ),
         to_claim AS (
-          SELECT id, rn FROM ranked ORDER BY rn, id LIMIT $2
+          SELECT id, rn FROM ranked
+          ORDER BY rn, priority DESC, scheduled_at ASC, id ASC LIMIT $2
         ),
         claimed AS (
           UPDATE shigoto_jobs SET
@@ -513,7 +518,7 @@ claim_jobs_fair(Pool, Queue, Limit) ->
           RETURNING *
         )
         SELECT claimed.* FROM claimed JOIN to_claim USING (id)
-        ORDER BY to_claim.rn, claimed.id
+        ORDER BY to_claim.rn, claimed.priority DESC, claimed.scheduled_at ASC, claimed.id ASC
         """,
     case query(Pool, SQL, [Queue, Limit]) of
         #{rows := Rows} -> {ok, Rows};
