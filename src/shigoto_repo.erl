@@ -487,8 +487,9 @@ Claim due jobs with fair partition interleaving. One job per partition first, th
 Within a partition the jobs are taken in the order of `claim_jobs/3`. The
 first job of every partition makes up the first round, the second of every
 partition the next, and so on; a job without a `partition_key` is a partition
-of its own. Rounds are taken in turn and the jobs of one round in the order of
-`claim_jobs/3`, and the list answered is in that order.
+of its own. Rounds are taken in turn and the jobs of one round by `id`,
+whatever their priority: priority decides which job of a partition goes
+first, not which partition does. The list answered is in that order.
 """.
 -spec claim_jobs_fair(atom(), binary(), pos_integer()) -> {ok, [map()]} | {error, term()}.
 claim_jobs_fair(Pool, Queue, Limit) ->
@@ -497,7 +498,7 @@ claim_jobs_fair(Pool, Queue, Limit) ->
     SQL =
         ~"""
         WITH ranked AS (
-          SELECT id, priority, scheduled_at,
+          SELECT id,
             ROW_NUMBER() OVER (
               PARTITION BY COALESCE(partition_key, 'null_' || id::text)
               ORDER BY priority DESC, scheduled_at ASC, id ASC
@@ -507,8 +508,7 @@ claim_jobs_fair(Pool, Queue, Limit) ->
           AND depends_on = '{}'
         ),
         to_claim AS (
-          SELECT id, rn FROM ranked
-          ORDER BY rn, priority DESC, scheduled_at ASC, id ASC LIMIT $2
+          SELECT id, rn FROM ranked ORDER BY rn, id LIMIT $2
         ),
         claimed AS (
           UPDATE shigoto_jobs SET
@@ -518,7 +518,7 @@ claim_jobs_fair(Pool, Queue, Limit) ->
           RETURNING *
         )
         SELECT claimed.* FROM claimed JOIN to_claim USING (id)
-        ORDER BY to_claim.rn, claimed.priority DESC, claimed.scheduled_at ASC, claimed.id ASC
+        ORDER BY to_claim.rn, claimed.id
         """,
     case query(Pool, SQL, [Queue, Limit]) of
         #{rows := Rows} -> {ok, Rows};
