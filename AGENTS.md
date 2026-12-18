@@ -67,7 +67,7 @@ tables, trigger, and notify function. Edit the versioned statements in
 `fmt --check` -> `xref` -> `dialyzer` -> `elp eqwalize-all` -> `elp lint` -> `hank` -> `eunit` ->
 `ct` (against Docker Postgres) -> `ex_doc`, all green. Lint with `elp lint`;
 there is no elvis config and no `rebar3_lint` plugin. CI (`Taure/erlang-ci`
-ci.yml `@v2.1.7`) runs ct, ex_doc, hank, coverage, elp-lint, elp-eqwalize
+ci.yml `@v2.5.0`) runs ct, ex_doc, hank, coverage, elp-lint, elp-eqwalize
 (on pull requests, the whole tree), mutation testing (on pull requests),
 dependency submission, and SBOM generation plus a Trivy scan of it
 (`rebar3_sbom`, the Taure fork); `audit` is disabled for this repo.
@@ -310,6 +310,15 @@ rescues jobs that are still running here.
 (`shigoto_bench_SUITE`), the eunit modules, and small `*_worker.erl` fixtures.
 Add or update tests alongside every change. Use `shigoto:drain_queue/1,2` for
 deterministic synchronous processing in tests. Keep the fixture workers minimal.
+
+`rebar3 ct` runs every case and skips the bench suite. `SHIGOTO_BENCH=1` runs
+the benchmarks: they print numbers and check nothing. `SHIGOTO_SHORT=1` leaves
+out the cases that only wait on a clock in shigoto (`waits_on_a_clock/1` in
+`shigoto_integration_SUITE`); the PostgreSQL jobs in CI set it, since the `ci`
+job has run them already. The weekly run and a run started by hand leave
+nothing out. A case that needs the boot to give up on a migration should have
+it refused (`refused_migration/0` in `shigoto_boot_SUITE`), not locked out: a
+lock costs five attempts some seconds apart.
 
 Most suites call `shigoto_repo` directly to move a job along. That proves the
 statements, not the system: a queue that never claims `retryable` jobs passes

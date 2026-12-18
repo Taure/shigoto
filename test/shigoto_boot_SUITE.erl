@@ -24,6 +24,7 @@
 
 -define(POOL, shigoto_test_pool).
 -define(LIMITED_POOL, shigoto_limited_pool).
+-define(DML_POOL, shigoto_dml_pool).
 
 all() ->
     [
@@ -74,6 +75,7 @@ end_per_testcase(_TestCase, _Config) ->
     application:unset_env(kernel, shutdown_timeout),
     application:unset_env(shigoto, require_encrypted),
     application:unset_env(shigoto, encryption_key),
+    application:set_env(shigoto, pool, ?POOL),
     ok = shigoto_test_workers:restore(),
     ok = shigoto_migration:up(?POOL).
 
@@ -277,35 +279,29 @@ queues_wait_for_the_migration(_Config) ->
 
 notifier_survives_while_queues_wait(_Config) ->
     application:set_env(shigoto, notifier, connection()),
-    #{} = shigoto_db:query(?POOL, ~"COMMENT ON TABLE shigoto_jobs IS 'shigoto 5'", []),
-    Reader = read_the_archive(),
-    {Sup, Notifier} =
-        try
-            {ok, _} = application:ensure_all_started(shigoto),
-            ok = wait_for(fun notifier_listening/0, 50),
-            Pids = {whereis(shigoto_sup), whereis(shigoto_notifier)},
-            [
-                #{} = shigoto_db:query(?POOL, ~"SELECT pg_notify('shigoto_jobs_insert', $1)", [Q])
-             || Q <- [~"boot_probe", ~"", ~"other"],
-                _ <- lists:seq(1, 5)
-            ],
-            timer:sleep(1000),
-            ?assertEqual(Pids, {whereis(shigoto_sup), whereis(shigoto_notifier)}),
-            ?assertEqual({error, migration_pending}, shigoto:add_queue(~"late", 1)),
-            ?assertMatch(
-                {error, #{status := unhealthy, reason := migration_pending}}, shigoto:health()
-            ),
-            ?assertEqual({error, not_found}, shigoto:pause_queue(~"boot_probe")),
-            Pids
-        after
-            stop_reader(Reader)
-        end,
+    ok = refused_migration(),
+    {ok, _} = application:ensure_all_started(shigoto),
+    ok = wait_for(fun notifier_listening/0, 50),
+    Pids = {whereis(shigoto_sup), whereis(shigoto_notifier)},
+    [
+        #{} = shigoto_db:query(?POOL, ~"SELECT pg_notify('shigoto_jobs_insert', $1)", [Q])
+     || Q <- [~"boot_probe", ~"", ~"other"],
+        _ <- lists:seq(1, 5)
+    ],
+    timer:sleep(1000),
+    ?assertEqual(Pids, {whereis(shigoto_sup), whereis(shigoto_notifier)}),
+    ?assertEqual({error, migration_pending}, shigoto:add_queue(~"late", 1)),
+    ?assertMatch(
+        {error, #{status := unhealthy, reason := migration_pending}}, shigoto:health()
+    ),
+    ?assertEqual({error, not_found}, shigoto:pause_queue(~"boot_probe")),
+    ok = shigoto_migration:up(?POOL),
     ok = shigoto_migrator:retry_now(),
     ok = wait_for(fun() -> whereis(shigoto_migrator) =:= undefined end, 50),
     ?assertMatch(
         [{{shigoto_queue, ~"boot_probe"}, _, _, _}], supervisor:which_children(shigoto_queue_sup)
     ),
-    ?assertEqual({Sup, Notifier}, {whereis(shigoto_sup), whereis(shigoto_notifier)}),
+    ?assertEqual(Pids, {whereis(shigoto_sup), whereis(shigoto_notifier)}),
     ?assertMatch({ok, _}, shigoto:add_queue(~"late", 1)),
     ?assertMatch({ok, #{status := ok}}, shigoto:health()).
 
@@ -397,39 +393,22 @@ retries_asked_together_run_once(_Config) ->
 %% order: a retry that succeeds during shutdown must not find the queue
 %% supervisor already stopping.
 the_migrator_stops_before_the_queue_supervisor(_Config) ->
-    #{} = shigoto_db:query(?POOL, ~"COMMENT ON TABLE shigoto_jobs IS 'shigoto 5'", []),
-    Reader = read_the_archive(),
-    try
-        {ok, _} = application:ensure_all_started(shigoto),
-        ?assertEqual([], supervisor:which_children(shigoto_queue_sup)),
-        Ids = [Id || {Id, _, _, _} <- supervisor:which_children(shigoto_sup)],
-        ?assert(position(shigoto_migrator, Ids) < position(shigoto_queue_sup, Ids))
-    after
-        stop_reader(Reader)
-    end.
+    ok = refused_migration(),
+    {ok, _} = application:ensure_all_started(shigoto),
+    ?assertEqual([], supervisor:which_children(shigoto_queue_sup)),
+    Ids = [Id || {Id, _, _, _} <- supervisor:which_children(shigoto_sup)],
+    ?assert(position(shigoto_migrator, Ids) < position(shigoto_queue_sup, Ids)).
 
 position(Id, Ids) ->
     length(lists:takewhile(fun(Other) -> Other =/= Id end, Ids)).
 
 an_unstamped_schema_boots_with_a_dml_role(_Config) ->
     #{} = shigoto_db:query(?POOL, ~"COMMENT ON TABLE shigoto_jobs IS NULL", []),
-    _ = shigoto_db:query(?POOL, ~"DROP OWNED BY shigoto_dml", []),
-    _ = shigoto_db:query(?POOL, ~"DROP ROLE IF EXISTS shigoto_dml", []),
-    [
-        #{} = shigoto_db:query(?POOL, SQL, [])
-     || SQL <- [
-            ~"CREATE ROLE shigoto_dml LOGIN PASSWORD 'dml'",
-            ~"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO shigoto_dml",
-            ~"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO shigoto_dml"
-        ]
-    ],
-    {ok, _} = shigoto_db:start_pool(
-        shigoto_dml_pool, (connection())#{user => "shigoto_dml", password => "dml", pool_size => 2}
-    ),
-    application:set_env(shigoto, pool, shigoto_dml_pool),
+    ok = dml_pool(),
+    application:set_env(shigoto, pool, ?DML_POOL),
     ok = shigoto_log_probe:attach(),
     try
-        ?assertEqual(ok, shigoto_migration:up(shigoto_dml_pool)),
+        ?assertEqual(ok, shigoto_migration:up(?DML_POOL)),
         receive
             {log, warning, #{msg := ~"shigoto_schema_unstamped"} = Report} ->
                 ?assertMatch(#{action := _}, Report)
@@ -442,14 +421,49 @@ an_unstamped_schema_boots_with_a_dml_role(_Config) ->
             supervisor:which_children(shigoto_queue_sup)
         )
     after
-        shigoto_log_probe:detach(),
-        application:set_env(shigoto, pool, ?POOL)
+        shigoto_log_probe:detach()
     end.
 
 count_pending(Count) ->
     receive
         migration_pending -> count_pending(Count + 1)
     after 500 -> Count
+    end.
+
+%% A node whose schema is behind, and whose role may not change it. The boot
+%% is refused once and does not try again, where a lock it has to wait for
+%% costs it five attempts some seconds apart: queues_wait_for_the_migration
+%% is the case that waits those out.
+refused_migration() ->
+    ok = dml_pool(),
+    application:set_env(shigoto, pool, ?DML_POOL),
+    #{} = shigoto_db:query(?POOL, ~"COMMENT ON TABLE shigoto_jobs IS 'shigoto 5'", []),
+    ok.
+
+%% The grants are given again every time: they go with the tables, which a
+%% suite before this one may have dropped and made anew.
+dml_pool() ->
+    [
+        #{} = shigoto_db:query(?POOL, SQL, [])
+     || SQL <- [
+            ~"""
+            DO $$ BEGIN
+              IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shigoto_dml') THEN
+                CREATE ROLE shigoto_dml LOGIN PASSWORD 'dml';
+              END IF;
+            END $$
+            """,
+            ~"GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO shigoto_dml",
+            ~"GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO shigoto_dml"
+        ]
+    ],
+    case
+        shigoto_db:start_pool(
+            ?DML_POOL, (connection())#{user => "shigoto_dml", password => "dml", pool_size => 2}
+        )
+    of
+        {ok, _} -> ok;
+        {error, {already_started, _}} -> ok
     end.
 
 limited_pool() ->

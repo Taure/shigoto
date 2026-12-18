@@ -12,10 +12,16 @@ the pull request. CI fails a pull request whose file differs.
 
 ## [unreleased]
 
+### Testing
+
+- Spend 55 seconds less on a run
+- Name the cases a short run leaves out in one place
+
+## [2.0.2] - 2026-12-18
+
 ### CI
 
-- Split Common Test across three jobs
-- Pin erlang-ci to v2.5.0
+- Split Common Test across three jobs (#74)
 
 ## [2.0.1] - 2026-12-07
 
