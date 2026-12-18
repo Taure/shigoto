@@ -12,9 +12,15 @@ the pull request. CI fails a pull request whose file differs.
 
 ## [unreleased]
 
+### CI
+
+- Split Common Test across three jobs
+
+## [2.0.1] - 2026-12-07
+
 ### Bug Fixes
 
-- Take every repo key kura_postgres reads, from kura_keys/0
+- Take every repo key kura_postgres reads, from kura_keys/0 (#73)
 
 ## [2.0.0] - 2026-12-07
 
