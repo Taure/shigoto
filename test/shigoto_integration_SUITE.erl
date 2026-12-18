@@ -586,7 +586,16 @@ test_a_cancelled_answer_rolls_its_transaction_back(_Config) ->
 %% A pool whose statements have a minute, and one that takes 31 seconds. The
 %% transaction waited 30 for any statement and then went on without its
 %% answer, while the statement went on running in front of the COMMIT.
+%%
+%% The wait is in shigoto and the same on every server, so SHIGOTO_SHORT=1
+%% leaves this out of a run that is repeated per PostgreSQL version.
 test_a_statement_in_a_transaction_is_waited_for_until_it_ends(_Config) ->
+    case os:getenv("SHIGOTO_SHORT") of
+        "1" -> {skip, "31 seconds: not part of a SHIGOTO_SHORT=1 run"};
+        _ -> a_31_second_statement_is_answered()
+    end.
+
+a_31_second_statement_is_answered() ->
     Pool = shigoto_patient_pool,
     {ok, _} = minato:start_pool(Pool, #{
         size => 1,

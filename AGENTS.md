@@ -311,6 +311,14 @@ rescues jobs that are still running here.
 Add or update tests alongside every change. Use `shigoto:drain_queue/1,2` for
 deterministic synchronous processing in tests. Keep the fixture workers minimal.
 
+`rebar3 ct` runs every case and skips the bench suite. `SHIGOTO_BENCH=1` runs
+the benchmarks: they print numbers and check nothing. `SHIGOTO_SHORT=1` leaves
+out the cases that only wait on a clock in shigoto (one, of 31 seconds); the
+PostgreSQL jobs in CI set it, since the `ci` job has run them already. A case
+that needs the boot to give up on a migration should have it refused
+(`behind_with_a_dml_role/0` in `shigoto_boot_SUITE`), not locked out: a lock
+costs five attempts some seconds apart.
+
 Most suites call `shigoto_repo` directly to move a job along. That proves the
 statements, not the system: a queue that never claims `retryable` jobs passes
 every one of them. `shigoto_lifecycle_SUITE` is the suite that runs the real

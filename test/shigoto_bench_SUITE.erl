@@ -48,11 +48,17 @@ groups() ->
         ]}
     ].
 
+%% Numbers to read, not behaviour to check: nothing here fails on a slow run.
 init_per_suite(Config) ->
-    {ok, _} = application:ensure_all_started(minato),
-    ok = shigoto_test_repo:start(),
-    ok = shigoto_migration:up(?POOL),
-    Config.
+    case os:getenv("SHIGOTO_BENCH") of
+        "1" ->
+            {ok, _} = application:ensure_all_started(minato),
+            ok = shigoto_test_repo:start(),
+            ok = shigoto_migration:up(?POOL),
+            Config;
+        _ ->
+            {skip, "benchmarks run with SHIGOTO_BENCH=1"}
+    end.
 
 end_per_suite(_Config) ->
     ok.
