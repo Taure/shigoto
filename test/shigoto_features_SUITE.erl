@@ -16,7 +16,7 @@
 -export([
     test_bulk_insert/1,
     test_bulk_insert_empty/1,
-    test_bulk_insert_answers_in_the_order_given/1,
+    test_bulk_insert_draws_ids_in_the_order_given/1,
     test_tags_worker_default/1,
     test_tags_explicit/1,
     test_tags_cancel_by/1,
@@ -64,7 +64,7 @@ all() ->
     [
         test_bulk_insert,
         test_bulk_insert_empty,
-        test_bulk_insert_answers_in_the_order_given,
+        test_bulk_insert_draws_ids_in_the_order_given,
         test_tags_worker_default,
         test_tags_explicit,
         test_tags_cancel_by,
@@ -161,7 +161,7 @@ test_bulk_insert(_Config) ->
 test_bulk_insert_empty(_Config) ->
     {ok, []} = shigoto_repo:insert_all(?POOL, [], #{}).
 
-test_bulk_insert_answers_in_the_order_given(_Config) ->
+test_bulk_insert_draws_ids_in_the_order_given(_Config) ->
     {ok, #{id := BatchId}} = shigoto_batch:create(?POOL, #{}),
     Given = lists:seq(1, 200),
     Plain = [#{worker => shigoto_test_worker, args => #{}, priority => N} || N <- Given],

@@ -340,8 +340,8 @@ retry(Pool, JobId) ->
 
 -doc """
 Drain a queue synchronously: claim and run its due jobs until none are left,
-one at a time in the order `shigoto_repo:claim_jobs/3` takes them. Useful for
-testing.
+one at a time in the order `shigoto_repo:claim_jobs/3` takes them, also for a
+queue in `fair_queues`. Useful for testing.
 """.
 -spec drain_queue(binary()) -> ok.
 drain_queue(Queue) ->

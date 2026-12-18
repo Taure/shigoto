@@ -74,7 +74,7 @@ Workers can export optional callbacks to configure defaults:
 |----------|---------|-------------|
 | `max_attempts/0` | `3` | Maximum retry attempts |
 | `queue/0` | `<<"default">>` | Default queue name |
-| `priority/0` | `0` | Default priority (higher = claimed first) |
+| `priority/0` | `0` | Default priority (higher = claimed first; in a fair queue, first within its partition) |
 | `timeout/0` | `300000` | Execution timeout in milliseconds |
 | `unique/0` | none | Uniqueness constraints |
 | `tags/0` | `[]` | Default tags for this worker |

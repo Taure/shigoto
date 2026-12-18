@@ -2061,7 +2061,11 @@ resolve_tags(JobParams) ->
             Tags
     end.
 
--doc "Fetch recent jobs for fanout queues. No locking — all nodes read the same rows.".
+-doc """
+Fetch recent jobs for fanout queues. No locking — all nodes read the same rows.
+
+Answered by `priority`, highest first, then by `inserted_at` and `id`.
+""".
 -spec fetch_fanout_jobs(atom(), binary(), pos_integer()) -> {ok, [map()]} | {error, term()}.
 fetch_fanout_jobs(Pool, Queue, WindowSeconds) ->
     SQL =
@@ -2071,7 +2075,7 @@ fetch_fanout_jobs(Pool, Queue, WindowSeconds) ->
             "AND state = 'available'\n"
             "AND scheduled_at <= now()\n"
             "AND inserted_at >= now() - make_interval(secs => $2)\n"
-            "ORDER BY priority DESC, inserted_at ASC"
+            "ORDER BY priority DESC, inserted_at ASC, id ASC"
         >>,
     case query(Pool, SQL, [Queue, WindowSeconds]) of
         #{rows := Rows} -> {ok, Rows};

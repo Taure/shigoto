@@ -9,7 +9,7 @@ Shigoto (仕事, "work") is a feature-rich job queue built on PostgreSQL's `FOR 
 ### Core
 - **PostgreSQL-backed** — Jobs stored in PostgreSQL via [minato](https://hex.pm/packages/minato). With [kura](https://hex.pm/packages/kura), shigoto shares the repo's pool and its transactions, so a job enqueued with your writes commits or rolls back with them.
 - **Multi-node safe** — `FOR UPDATE SKIP LOCKED` ensures each job is claimed by exactly one node. No coordination required.
-- **Priority queues** — Higher priority jobs are claimed and started first, and jobs of one priority and time in the order of their ids. Jobs run concurrently, so this is the order they start in, not the order they finish in. Multiple queues with independent concurrency limits.
+- **Priority queues** — Higher priority jobs are claimed and started first, and jobs of one priority and `scheduled_at` in id order. In a fair queue priority orders the jobs of one partition, not the partitions. Jobs run concurrently, so this is the order they start in, not the order they finish in. Multiple queues with independent concurrency limits.
 - **Dynamic queues** — Add and remove queues at runtime without restart.
 - **Exponential backoff** — Failed jobs retry with `min(attempt^4 + jitter, 1800)` second delays, or provide a custom `backoff/2` callback.
 
