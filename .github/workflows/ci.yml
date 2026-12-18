@@ -12,8 +12,7 @@ on:
 
 jobs:
   ci:
-    # Pinned to the branch of Taure/erlang-ci#93 until it is released.
-    uses: Taure/erlang-ci/.github/workflows/ci.yml@6bd74e660b52e8b24c4d21b51b2b3a7936036bd3
+    uses: Taure/erlang-ci/.github/workflows/ci.yml@v2.5.0
     permissions:
       contents: write
       pull-requests: write
