@@ -279,7 +279,7 @@ queues_wait_for_the_migration(_Config) ->
 
 notifier_survives_while_queues_wait(_Config) ->
     application:set_env(shigoto, notifier, connection()),
-    ok = behind_with_a_dml_role(),
+    ok = refused_migration(),
     {ok, _} = application:ensure_all_started(shigoto),
     ok = wait_for(fun notifier_listening/0, 50),
     Pids = {whereis(shigoto_sup), whereis(shigoto_notifier)},
@@ -393,7 +393,7 @@ retries_asked_together_run_once(_Config) ->
 %% order: a retry that succeeds during shutdown must not find the queue
 %% supervisor already stopping.
 the_migrator_stops_before_the_queue_supervisor(_Config) ->
-    ok = behind_with_a_dml_role(),
+    ok = refused_migration(),
     {ok, _} = application:ensure_all_started(shigoto),
     ?assertEqual([], supervisor:which_children(shigoto_queue_sup)),
     Ids = [Id || {Id, _, _, _} <- supervisor:which_children(shigoto_sup)],
@@ -421,8 +421,7 @@ an_unstamped_schema_boots_with_a_dml_role(_Config) ->
             supervisor:which_children(shigoto_queue_sup)
         )
     after
-        shigoto_log_probe:detach(),
-        application:set_env(shigoto, pool, ?POOL)
+        shigoto_log_probe:detach()
     end.
 
 count_pending(Count) ->
@@ -435,7 +434,7 @@ count_pending(Count) ->
 %% is refused once and does not try again, where a lock it has to wait for
 %% costs it five attempts some seconds apart: queues_wait_for_the_migration
 %% is the case that waits those out.
-behind_with_a_dml_role() ->
+refused_migration() ->
     ok = dml_pool(),
     application:set_env(shigoto, pool, ?DML_POOL),
     #{} = shigoto_db:query(?POOL, ~"COMMENT ON TABLE shigoto_jobs IS 'shigoto 5'", []),

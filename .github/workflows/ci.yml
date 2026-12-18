@@ -51,9 +51,10 @@ jobs:
     env:
       SHIGOTO_PG_VERSION: ${{ matrix.postgres }}
       # The ci job runs every case once. Here a case that does not depend on
-      # the server is left out, and the weekly run leaves nothing out.
-      SHIGOTO_SHORT: ${{ github.event_name == 'schedule' && '0' || '1' }}
-      SHIGOTO_BENCH: ${{ github.event_name == 'schedule' && '1' || '0' }}
+      # the server is left out. The weekly run and one started by hand leave
+      # nothing out.
+      SHIGOTO_SHORT: ${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && '0' || '1' }}
+      SHIGOTO_BENCH: ${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && '1' || '0' }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
