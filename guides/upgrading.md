@@ -42,10 +42,10 @@ these servers too, and you can build it yourself with the
 it and a later migration leaves it in place. `DROP INDEX CONCURRENTLY` takes it
 away again.
 
-When you move the database to PostgreSQL 18, a schema at version 7 gets the
-index at the next boot of a node. One that a new install on an older server
-already recorded as version 8 gets it with the next schema version, or from
-that statement.
+When you move the database to PostgreSQL 18, build the index with that
+statement before the next node boots. Otherwise that boot builds it with the
+jobs table locked when the schema is at version 7, and the next schema version
+does when a new install on an older server already recorded version 8.
 
 ## From 1.11 to 2.0
 

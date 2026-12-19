@@ -38,8 +38,9 @@ which the boot and `m:shigoto_migrator` retry), since any session in the
 database can hold it. The last statement records the schema version as
 the comment on `shigoto_jobs` (`shigoto 8`), replacing any comment set there.
 A schema that already records this version or a newer one (written by a newer
-shigoto during a rolling deploy) is left alone: no DDL runs and no table lock is
-taken, so a running system is not blocked. A comment that is not `shigoto <N>`
+shigoto during a rolling deploy; before PostgreSQL 18, version 7 or a newer
+one) is left alone: no DDL runs and no table lock is taken, so a running system
+is not blocked. A comment that is not `shigoto <N>`
 (with `N` a positive number of at most 9 digits) counts as no version, and is
 overwritten. A schema with no comment at all that already has what the newest
 versions add (the `on_dependency_failure` column and, on PostgreSQL 18 or later,
@@ -84,10 +85,11 @@ without the index. PostgreSQL 18 skips them. An operator whose queues fall far
 behind and hold few jobs for later can still build it with the statement above:
 the migration leaves it in place and claims use it.
 
-A database moved to PostgreSQL 18 with its schema at version 7 is migrated at
-the next boot. One that was already at version 8, from a new install on an
-older server, gets the index with the next schema version or from the statement
-above.
+After moving a database to PostgreSQL 18, build the index with the
+`CREATE INDEX CONCURRENTLY` statement above before the next node boots.
+Otherwise that boot builds it with `shigoto_jobs` locked when the schema is at
+version 7, and the next schema version does when it is already at version 8
+(from a new install on an older server).
 
 Version 7 adds three partial indexes, drops the claim index the first of them
 replaces, and adds the nullable `shigoto_jobs.on_dependency_failure` column.
@@ -233,9 +235,10 @@ current(Pool) ->
 
 %% Version 8 is nothing on a server before PostgreSQL 18, so version 7 is
 %% current there and a node whose role may only read and write rows starts
-%% without anyone having migrated. This clause goes with version 9.
+%% without anyone having migrated. Only while 8 is the newest: with a version
+%% 9 the clause answers nothing, so that version runs on every server.
 -spec needed(integer()) -> pos_integer().
-needed(Server) when Server < ?SKIPS_FROM -> ?SCHEMA_VERSION - 1;
+needed(Server) when Server < ?SKIPS_FROM, ?SCHEMA_VERSION =:= 8 -> 7;
 needed(_Server) -> ?SCHEMA_VERSION.
 
 %% A schema whose version comment was removed has none. When it already has

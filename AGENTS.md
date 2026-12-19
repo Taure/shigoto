@@ -56,9 +56,9 @@ rebar3 ex_doc               # fix every new warning
 Migrations are not hand-written. `shigoto_migration:up/Pool` runs the versioned,
 idempotent statement sets (`v1..v8`) against a minato pool and answers
 `{error, Reason}` for the first one that fails. A new version is a new
-`vN_statements/0` plus a bump of `?SCHEMA_VERSION` (and the end of `needed/1`,
-which lets version 7 pass as current before PostgreSQL 18, where version 8
-builds nothing), which `up/1` records as the
+`vN_statements/0` plus a bump of `?SCHEMA_VERSION` (take the first clause of
+`needed/1` out then: it lets version 7 pass as current before PostgreSQL 18,
+where version 8 builds nothing), which `up/1` records as the
 comment on `shigoto_jobs` and checks to skip a current schema (a CT case fails
 when the two disagree); `down/1` drops the
 tables, trigger, and notify function. Edit the versioned statements in
