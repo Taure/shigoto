@@ -36,8 +36,9 @@ database can hold it. The last statement records the schema version as
 the comment on `shigoto_jobs` (`shigoto 8`), replacing any comment set there.
 A schema that already records this version or a newer one (written by a newer
 shigoto during a rolling deploy; before PostgreSQL 18, version 7 or a newer
-one) is left alone: no DDL runs and no table lock is taken, so a running system
-is not blocked. A comment that is not `shigoto <N>`
+one) is left alone, from PostgreSQL 18 on only with a relation named
+`shigoto_jobs_claim_order_idx` in it: no DDL runs and no table lock is taken,
+so a running system is not blocked. A comment that is not `shigoto <N>`
 (with `N` a positive number of at most 9 digits) counts as no version, and is
 overwritten. A schema with no comment at all that already has what the newest
 versions add (the `on_dependency_failure` column and, on PostgreSQL 18 or later,
@@ -79,8 +80,8 @@ version 8 schema and claim through the index as well. For the same reason an
 index of that name that claims cannot use (a concurrent build that failed, or
 a relation of that name that is not an index on `shigoto_jobs`) does not stop
 the migration: it logs `shigoto_claim_index_unusable` with what the relation
-is and who owns it, and records the version. A failed build is still written
-to on every insert: drop it and build it again.
+is and who owns it, and records the version. A failed build may still be
+written to on every insert: drop it and build it again.
 
 Before PostgreSQL 18 the migration does not build the index, and a schema at
 version 7 is current there: nothing runs and nothing is locked. The index has a
@@ -91,11 +92,11 @@ without the index. PostgreSQL 18 skips them. An operator whose queues fall far
 behind and hold few jobs for later can still build it with the statement above:
 the migration leaves it in place and claims use it.
 
-After moving a database to PostgreSQL 18, build the index with the
-`CREATE INDEX CONCURRENTLY` statement above before the next node boots.
-Otherwise that boot builds it with `shigoto_jobs` locked when the schema is at
-version 7, and the next schema version does when it is already at version 8
-(from a new install on an older server).
+On PostgreSQL 18 a schema without the index is not current, whatever version
+it records, so the first boot after a database moves to 18 builds it, with
+`shigoto_jobs` locked. Build it with the `CREATE INDEX CONCURRENTLY` statement
+above before that boot to avoid the lock. A node whose role does not own the
+tables has its queues held back until the index is there.
 
 Version 7 adds three partial indexes, drops the claim index the first of them
 replaces, and adds the nullable `shigoto_jobs.on_dependency_failure` column.
@@ -211,7 +212,6 @@ locked(Pool) ->
         throw:{?MODULE, lock_timeout} -> {error, lock_timeout};
         throw:{?MODULE, {pgsql_error, #{code := ~"55P03"}}} -> {error, lock_timeout};
         throw:{?MODULE, {invalid_index, _} = Invalid} -> {error, Invalid};
-        throw:{?MODULE, not_owner} -> {error, not_owner};
         throw:{?MODULE, Reason} -> {error, shigoto_db:reduced(Reason)};
         error:{shigoto_db, Reason} -> {error, Reason}
     end.
@@ -230,15 +230,19 @@ current(Pool) ->
     SQL =
         ~"""
         SELECT obj_description(c.oid, 'pg_class') AS version,
-               current_setting('server_version_num')::int AS server
+               current_setting('server_version_num')::int AS server,
+               EXISTS (
+                   SELECT 1 FROM pg_class i
+                   WHERE i.relname = $1 AND i.relnamespace = n.oid
+               ) AS indexed
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.relname = 'shigoto_jobs' AND n.nspname = current_schema()
         """,
-    case shigoto_db:query(Pool, SQL, []) of
-        #{rows := [#{version := Version, server := Server}]} when
-            is_binary(Version), is_integer(Server)
+    case shigoto_db:query(Pool, SQL, [?CLAIM_ORDER_INDEX]) of
+        #{rows := [#{version := Version, server := Server, indexed := Indexed}]} when
+            is_binary(Version), is_integer(Server), is_boolean(Indexed)
         ->
-            recorded(Version) >= needed(Server);
+            recorded(Version) >= needed(Server) andalso (Indexed orelse Server < ?SKIPS_FROM);
         #{rows := [#{version := _Null}]} ->
             unstamped(Pool);
         #{rows := []} ->
@@ -247,6 +251,13 @@ current(Pool) ->
             throw({?MODULE, Reason})
     end.
 
+%% From PostgreSQL 18 on a schema without the claim order index is not
+%% current, whatever version it records: one that recorded its version on an
+%% older server, which built no index, is given it at the first migration on
+%% 18. Any relation of that name counts, so one that took the name is
+%% reported once by that migration and not migrated again at every boot.
+%% This outlives needed/1's first clause.
+%%
 %% Version 8 is nothing on a server before PostgreSQL 18, so version 7 is
 %% current there and a node whose role may only read and write rows starts
 %% without anyone having migrated. Only while 8 is the newest: with a version

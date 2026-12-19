@@ -48,10 +48,11 @@ these servers too, and you can build it yourself with the
 it and a later migration leaves it in place. `DROP INDEX CONCURRENTLY` takes it
 away again.
 
-When you move the database to PostgreSQL 18, build the index with that
-statement before the next node boots. Otherwise that boot builds it with the
-jobs table locked when the schema is at version 7, and the next schema version
-does when a new install on an older server already recorded version 8.
+On PostgreSQL 18 a schema without the index is not current, whatever version
+it records. When you move the database to 18, the first node that boots builds
+it with the jobs table locked; build it with that statement before then to
+avoid the lock. A node whose role does not own the tables has its queues held
+back until the index is there.
 
 ## From 1.11 to 2.0
 

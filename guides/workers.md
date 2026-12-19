@@ -74,7 +74,7 @@ Workers can export optional callbacks to configure defaults:
 |----------|---------|-------------|
 | `max_attempts/0` | `3` | Maximum retry attempts |
 | `queue/0` | `<<"default">>` | Default queue name |
-| `priority/0` | `0` | Default priority (higher = claimed first; in a fair queue, first within its partition). Keep to a few values: a claim reads past jobs scheduled for later once per priority they hold |
+| `priority/0` | `0` | Default priority (higher = claimed first; in a fair queue, first within its partition). On PostgreSQL 18, where claims use `shigoto_jobs_claim_order_idx`, keep to a few values: a claim looks once per priority among the jobs scheduled for later |
 | `timeout/0` | `300000` | Execution timeout in milliseconds |
 | `unique/0` | none | Uniqueness constraints |
 | `tags/0` | `[]` | Default tags for this worker |
