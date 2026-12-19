@@ -22,7 +22,11 @@
     bench_full_lifecycle_10_queues/1,
     bench_insert_with_encryption/1,
     bench_insert_with_deps/1,
-    bench_global_concurrency_check/1
+    bench_global_concurrency_check/1,
+    bench_claim_from_a_deep_backlog/1,
+    bench_claim_past_waiting_jobs/1,
+    bench_claim_past_scheduled_jobs/1,
+    bench_fair_claim_from_a_deep_backlog/1
 ]).
 
 -define(POOL, shigoto_test_pool).
@@ -44,7 +48,11 @@ groups() ->
             bench_full_lifecycle_10_queues,
             bench_insert_with_encryption,
             bench_insert_with_deps,
-            bench_global_concurrency_check
+            bench_global_concurrency_check,
+            bench_claim_from_a_deep_backlog,
+            bench_claim_past_waiting_jobs,
+            bench_claim_past_scheduled_jobs,
+            bench_fair_claim_from_a_deep_backlog
         ]}
     ].
 
@@ -245,8 +253,92 @@ bench_global_concurrency_check(Config) ->
     report(Config, ~"global_conc_check", length(Jobs), Time).
 
 %%----------------------------------------------------------------------
+%% Claims from a queue with 100 000 jobs in it
+%%----------------------------------------------------------------------
+
+bench_claim_from_a_deep_backlog(Config) ->
+    ok = backlog([
+        ~"""
+        INSERT INTO shigoto_jobs (worker, priority, scheduled_at)
+        SELECT 'shigoto_test_worker', g % 5, now() - g * interval '1 millisecond'
+        FROM generate_series(1, 100000) g
+        """
+    ]),
+    N = 1000,
+    {Time, _} = timer:tc(fun() -> claim_and_complete_loop(N) end),
+    report(Config, ~"claim_deep_backlog", N, Time).
+
+%% The 100 000 wait on a job that never ends and outrank the 1000 that are due.
+bench_claim_past_waiting_jobs(Config) ->
+    ok = backlog([
+        ~"""
+        INSERT INTO shigoto_jobs (worker, priority, depends_on)
+        SELECT 'shigoto_test_worker', 9, '{1}' FROM generate_series(1, 100000) g
+        """,
+        due(1000)
+    ]),
+    N = 1000,
+    {Time, _} = timer:tc(fun() -> claim_and_complete_loop(N) end),
+    report(Config, ~"claim_past_waiting", N, Time).
+
+%% The 100 000 are scheduled for tomorrow and outrank the 1000 that are due:
+%% what the claim order index costs before PostgreSQL 18, which skips them.
+bench_claim_past_scheduled_jobs(Config) ->
+    ok = backlog([
+        ~"""
+        INSERT INTO shigoto_jobs (worker, priority, scheduled_at)
+        SELECT 'shigoto_test_worker', 9, now() + interval '1 day' + g * interval '1 millisecond'
+        FROM generate_series(1, 100000) g
+        """,
+        due(1000)
+    ]),
+    N = 1000,
+    {Time, _} = timer:tc(fun() -> claim_and_complete_loop(N) end),
+    report(Config, ~"claim_past_scheduled", N, Time).
+
+bench_fair_claim_from_a_deep_backlog(Config) ->
+    ok = backlog([
+        ~"""
+        INSERT INTO shigoto_jobs (worker, priority, partition_key, scheduled_at)
+        SELECT 'shigoto_test_worker', g % 5, 'p' || g % 100, now() - g * interval '1 millisecond'
+        FROM generate_series(1, 100000) g
+        """
+    ]),
+    N = 200,
+    {Time, _} = timer:tc(fun() -> fair_claim_and_complete_loop(N) end),
+    report(Config, ~"fair_claim_deep_backlog", N, Time).
+
+%%----------------------------------------------------------------------
 %% Helpers
 %%----------------------------------------------------------------------
+
+%% Filled in SQL, which takes a second where inserting job by job takes a
+%% minute, and analysed, as autovacuum would have by the time a queue is this
+%% deep.
+backlog(Statements) ->
+    _ = [
+        #{} = shigoto_db:query(?POOL, SQL, [])
+     || SQL <- Statements ++ [~"VACUUM ANALYZE shigoto_jobs"]
+    ],
+    ok.
+
+due(N) ->
+    [
+        ~"INSERT INTO shigoto_jobs (worker) SELECT 'shigoto_test_worker' FROM generate_series(1, ",
+        integer_to_binary(N),
+        ~") g"
+    ].
+
+fair_claim_and_complete_loop(Remaining) when Remaining =< 0 ->
+    ok;
+fair_claim_and_complete_loop(Remaining) ->
+    case shigoto_repo:claim_jobs_fair(?POOL, ~"default", 10) of
+        {ok, []} ->
+            ok;
+        {ok, Jobs} ->
+            _ = [shigoto_repo:complete_job(?POOL, Id) || #{id := Id} <- Jobs, is_integer(Id)],
+            fair_claim_and_complete_loop(Remaining - length(Jobs))
+    end.
 
 insert_n(N) ->
     lists:foreach(
