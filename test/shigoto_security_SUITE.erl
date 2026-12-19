@@ -12,6 +12,7 @@ event (with metadata) and every shigoto telemetry event the case produced.
 """.
 
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([
     all/0,
@@ -1835,32 +1836,10 @@ release(Holder) ->
     end.
 
 await(Id, State) ->
-    await(Id, State, 400).
-
-await(Id, State, 0) ->
-    ct:fail({never_reached, State, row(Id)});
-await(Id, State, Tries) ->
-    case row(Id) of
-        #{state := State} = Row ->
-            Row;
-        _Other ->
-            timer:sleep(25),
-            await(Id, State, Tries - 1)
-    end.
+    ?wait_match(#{state := State}, row(Id), 10000).
 
 wait_for(Check) ->
-    wait_for(Check, 200).
-
-wait_for(_Check, 0) ->
-    ct:fail(condition_not_met);
-wait_for(Check, Tries) ->
-    case Check() of
-        true ->
-            ok;
-        false ->
-            timer:sleep(25),
-            wait_for(Check, Tries - 1)
-    end.
+    ?wait_until(Check(), 5000).
 
 seconds_from_now(Seconds) ->
     calendar:gregorian_seconds_to_datetime(

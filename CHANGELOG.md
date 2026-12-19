@@ -14,7 +14,8 @@ the pull request. CI fails a pull request whose file differs.
 
 ### Testing
 
-- Tag benchmarks and slow cases for proctor, not environment variables
+- Wait with proctor's wait macros instead of sleep loops
+- Tag benchmarks and slow cases for proctor, not environment variables (#87)
 
 ## [2.1.1] - 2026-12-19
 

@@ -1,6 +1,7 @@
 -module(shigoto_core_SUITE).
 -behaviour(ct_suite).
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([
     all/0,
@@ -1048,7 +1049,7 @@ changed_under_claim(Change, Job) ->
             end),
             Self ! {claimed, Result}
         end),
-        ok = stopped(50),
+        ok = stopped(),
         #{} = shigoto_db:query(?POOL, Change, [Job]),
         Gate ! open,
         receive
@@ -1060,22 +1061,18 @@ changed_under_claim(Change, Job) ->
         shigoto_db:query(?POOL, ~"DROP SCHEMA shigoto_probe CASCADE", [])
     end.
 
-stopped(0) ->
-    timeout;
-stopped(Tries) ->
-    case
+%% The claim waits on the advisory lock the gate holds.
+stopped() ->
+    #{} = ?wait_match(
+        #{rows := [#{n := 1}]},
         shigoto_db:query(
             ?POOL,
             ~"SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
             []
-        )
-    of
-        #{rows := [#{n := 1}]} ->
-            ok;
-        _ ->
-            timer:sleep(100),
-            stopped(Tries - 1)
-    end.
+        ),
+        5000
+    ),
+    ok.
 
 held(Id, Mode) ->
     Self = self(),
