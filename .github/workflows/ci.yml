@@ -50,11 +50,7 @@ jobs:
         postgres: ['14', '15', '16', '17', '18']
     env:
       SHIGOTO_PG_VERSION: ${{ matrix.postgres }}
-      # The ci job runs every case once. Here a case that does not depend on
-      # the server is left out. The weekly run and one started by hand leave
-      # nothing out.
-      SHIGOTO_SHORT: ${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && '0' || '1' }}
-      SHIGOTO_BENCH: ${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) && '1' || '0' }}
+      WEEKLY: ${{ contains(fromJSON('["schedule", "workflow_dispatch"]'), github.event_name) }}
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
         with:
@@ -64,8 +60,17 @@ jobs:
           version-file: '.tool-versions'
       - name: Start PostgreSQL ${{ matrix.postgres }}
         run: docker compose -f docker-compose.ci.yml up -d --wait
+      # The ci job runs every case once. Here the cases tagged slow, whose
+      # time does not depend on the server, are left out. The weekly run and
+      # one started by hand leave nothing out, and run the benchmarks too.
       - name: Common Test
-        run: rebar3 ct
+        run: |
+          if [ "$WEEKLY" = true ]; then
+            rebar3 proctor ct
+            rebar3 proctor ct --only bench
+          else
+            rebar3 proctor ct --exclude slow
+          fi
 
   # CHANGELOG.md is generated, and nothing can push it to main after a merge.
   # So the pull request carries it, and this fails one that does not.
