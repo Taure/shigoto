@@ -311,7 +311,7 @@ schedule_entry(Pool, Entry, LastRuns, Now) ->
     warn_if_ahead(Name, LastRun, Now),
     Minutes = due_minutes(LastRun, Now),
     case lists:any(fun(M) -> shigoto_cron_parser:matches(Expr, to_timezone(M, Tz)) end, Minutes) of
-        true -> insert(Name, Schedule, Worker, Args);
+        true -> insert(Name, Schedule, Worker, Args, Defaults);
         false -> ok
     end,
     stored(
@@ -337,11 +337,13 @@ warn_if_ahead(Name, {_, _} = LastRun, Now) when LastRun > Now ->
 warn_if_ahead(_Name, _LastRun, _Now) ->
     ok.
 
-insert(Name, Schedule, Worker, Args) ->
+%% The job takes the defaults that were checked, so the worker is not asked
+%% for them again.
+insert(Name, Schedule, Worker, Args, Defaults) ->
     shigoto_telemetry:cron_scheduled(Name, Worker, Schedule),
     case
         shigoto:insert(
-            #{worker => Worker, args => Args},
+            Defaults#{worker => Worker, args => Args},
             #{unique => #{keys => [worker, args], period => 60, states => [available, executing]}}
         )
     of

@@ -353,11 +353,11 @@ callback(#{callback_worker := Name, discarded_jobs := Discarded} = Batch) ->
             case {priority(Worker), callback_args(Batch)} of
                 {{error, _} = Invalid, _} ->
                     Invalid;
-                {ok, {ok, Args}} when is_map(Args) ->
-                    {job, #{worker => Worker, args => with_event(Args, Event)}};
-                {ok, {ok, _NotAMap}} ->
+                {{ok, Set}, {ok, Args}} when is_map(Args) ->
+                    {job, Set#{worker => Worker, args => with_event(Args, Event)}};
+                {{ok, _Set}, {ok, _NotAMap}} ->
                     {error, invalid_callback_args};
-                {ok, {error, Reason}} ->
+                {{ok, _Set}, {error, Reason}} ->
                     {error, Reason}
             end;
         {error, {unknown_worker, _Name}} ->
@@ -365,11 +365,18 @@ callback(#{callback_worker := Name, discarded_jobs := Discarded} = Batch) ->
     end.
 
 %% The callback job takes the worker's priority/0, which an insert refuses
-%% outside -100..100: that would roll the settling back on every pass.
+%% outside -100..100: that would roll the settling back on every pass. The
+%% value checked is the one inserted, so the worker is not asked twice.
 priority(Worker) ->
     case erlang:function_exported(Worker, priority, 0) of
-        true -> shigoto_job:priority(Worker:priority());
-        false -> ok
+        true ->
+            Priority = Worker:priority(),
+            case shigoto_job:priority(Priority) of
+                ok -> {ok, #{priority => Priority}};
+                {error, _} = Invalid -> Invalid
+            end;
+        false ->
+            {ok, #{}}
     end.
 
 enqueued(none) ->

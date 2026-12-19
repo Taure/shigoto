@@ -332,10 +332,23 @@ json_text(Term) ->
     iolist_to_binary(json:encode(Term)).
 
 -doc false.
-%% A job's priority, if it is one: an integer from -100 to 100.
--spec priority(term()) -> ok | {error, {invalid_priority, term()}}.
-priority(Priority) when is_integer(Priority), Priority >= -100, Priority =< 100 -> ok;
-priority(Priority) -> {error, {invalid_priority, Priority}}.
+%% A job's priority, if it is one: an integer from -100 to 100. The error
+%% names a value only when it is small: it may come from a request, and a
+%% caller logs it.
+-spec priority(term()) ->
+    ok | {error, {invalid_priority, integer() | float() | atom()}}.
+priority(Priority) when is_integer(Priority), Priority >= -100, Priority =< 100 ->
+    ok;
+priority(Priority) when
+    is_integer(Priority), Priority >= -16#8000000000000000, Priority =< 16#7FFFFFFFFFFFFFFF;
+    is_float(Priority);
+    is_atom(Priority)
+->
+    {error, {invalid_priority, Priority}};
+priority(Priority) when is_integer(Priority) ->
+    {error, {invalid_priority, out_of_range}};
+priority(_Priority) ->
+    {error, {invalid_priority, not_an_integer}}.
 
 -doc false.
 %% The keys of `Json` that belong to shigoto: every key that starts with

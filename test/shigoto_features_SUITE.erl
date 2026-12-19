@@ -859,8 +859,12 @@ test_priority_is_validated_on_insert(_Config) ->
             {error, {invalid_priority, Priority}},
             shigoto_repo:insert_job(?POOL, Params#{priority => Priority}, #{})
         )
-     || Priority <- [101, -101, 2147483647, 1.5, ~"5", null]
+     || Priority <- [101, -101, 2147483647, 1.5, null]
     ],
+    ?assertEqual(
+        {error, {invalid_priority, not_an_integer}},
+        shigoto_repo:insert_job(?POOL, Params#{priority => binary:copy(~"5", 1000)}, #{})
+    ),
     ?assertEqual(
         {error, {invalid_priority, 101}},
         shigoto_repo:insert_job(?POOL, #{worker => shigoto_urgent_worker, args => #{}}, #{})

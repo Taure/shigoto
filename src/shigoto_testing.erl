@@ -145,8 +145,8 @@ inserted_all(JobParamsList, inline) ->
 inserted_all(JobParamsList, manual) ->
     {ok, [capture(P) || P <- JobParamsList]}.
 
-priority(JobParams) ->
-    maps:get(priority, JobParams, worker_default(param_worker(JobParams), priority, 0)).
+priority(#{priority := Priority}) -> Priority;
+priority(JobParams) -> worker_default(param_worker(JobParams), priority, 0).
 
 run_inline(JobParams) ->
     Worker = param_worker(JobParams),
