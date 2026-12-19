@@ -77,7 +77,7 @@ warn_if_plaintext_accepted(false) ->
         warning =>
             ~"a job row with plaintext args is run although an encryption key is configured, so someone who can write to the jobs table can enqueue a job without the key",
         action =>
-            ~"once shigoto:reencrypt/0 reports no plaintext left, set {require_encrypted, true}"
+            ~"once shigoto:reencrypt/0 reports no plaintext left, set {require_encrypted, true} with {encryption_write_format, v2}"
     }).
 
 %% The node gives an application `kernel`'s `shutdown_timeout` to stop

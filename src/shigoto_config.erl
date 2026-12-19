@@ -30,7 +30,6 @@ Configuration access for Shigoto. Reads from application env.
     fair_queues/0,
     encryption_keys/0,
     encryption_write_format/0,
-    stated_write_format/0,
     encryption_read_formats/0,
     require_encrypted/0,
     workers/0,
@@ -332,18 +331,6 @@ encryption_write_format() ->
         Other -> error({shigoto_config, {invalid, encryption_write_format, Other}})
     end.
 
--doc false.
-%% The write format as configured: `undefined` when it is left to the default.
-%% `require_encrypted` covers results and batch callback args only under a
-%% stated `v2`, as in 2.1, where `v2` could only be stated: a default that
-%% changed under it would refuse what 2.1 wrote in the clear.
--spec stated_write_format() -> v1 | v2 | undefined.
-stated_write_format() ->
-    case setting(encryption_write_format, undefined) of
-        undefined -> undefined;
-        _Stated -> encryption_write_format()
-    end.
-
 -doc """
 The frames `m:shigoto_crypto` reads: `[v1, v2]` by default. Set `[v2]` once no
 `v1` ciphertext is left (`shigoto:reencrypt/0,1`), so that one copied from a
@@ -491,7 +478,11 @@ zero or negative, a name that is not one of the choices. `Value` is what was
 configured, except where that could be a secret: an encryption key is
 described by its position and what is wrong with it, a `notifier` that is not
 a map as `not_a_map`. `require_encrypted` without a key is refused as
-`{invalid, require_encrypted, no_encryption_key}`.
+`{invalid, require_encrypted, no_encryption_key}`. The write format is
+refused as `{invalid, encryption_write_format, Reason}`: `{not_read, Format}`
+when `encryption_read_formats` leaves it out, and `{unset, require_encrypted}`
+or `{unset, encryption_read_formats}` when it is left to the default while
+`require_encrypted` is set or the read formats leave out `v1`.
 
 A `notifier` minato would not connect with is refused by the key that is
 wrong, never its value: `{invalid, notifier, {invalid_option, Key}}`, such as
@@ -610,9 +601,8 @@ stated_without_v1(Formats, undefined) ->
 stated_without_v1(_Formats, _Stated) ->
     ok.
 
-%% What `require_encrypted` refuses follows the stated format, so it needs one:
-%% a default that changed under it would leave results open, or refuse what 2.1
-%% wrote in the clear.
+%% What `require_encrypted` refuses follows the write format, whose default
+%% changed in 3.0: it is chosen, not inherited.
 required_format_stated(true, undefined) ->
     {error, {invalid, encryption_write_format, {unset, require_encrypted}}};
 required_format_stated(_Required, _Stated) ->

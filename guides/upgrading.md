@@ -23,6 +23,11 @@ args as well. A 2.1 node with `require_encrypted` and no write format writes
 [Upgrading encryption](encryption.md#upgrading-encryption) describes. Keep
 the setting: a node rolled back to 2.1 writes `v1` unless told otherwise.
 
+Restart nodes into 3.0 rather than upgrade a running release: the boot
+checks above run only at start. Changed while the application runs, a write
+format left to the default is `v2` for `require_encrypted` as well, so a node
+with `require_encrypted` refuses the plaintext results 2.1 wrote.
+
 Changed while the application runs to a format the node does not read, an
 insert raises `{shigoto_crypto, {format_not_read, Format}}` in its caller and
 a job that completes fails its attempt with `{format_not_read, Format}`, after
