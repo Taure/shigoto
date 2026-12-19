@@ -8,6 +8,7 @@ is no distribution between them, so what happened is read from the rows.
 
 -include_lib("common_test/include/ct.hrl").
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1, init_per_testcase/2, end_per_testcase/2]).
 -export([
@@ -255,18 +256,7 @@ decoded(Json) when is_binary(Json) ->
     json:decode(Json).
 
 wait_for(Check) ->
-    wait_for(Check, 400).
-
-wait_for(_Check, 0) ->
-    ct:fail(never_true);
-wait_for(Check, Tries) ->
-    case Check() of
-        true ->
-            ok;
-        false ->
-            timer:sleep(50),
-            wait_for(Check, Tries - 1)
-    end.
+    ?wait_until(Check(), 20000).
 
 clean() ->
     [

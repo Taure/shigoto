@@ -1,6 +1,7 @@
 -module(shigoto_integration_SUITE).
 -behaviour(ct_suite).
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([
     all/0,
@@ -713,6 +714,11 @@ test_comment_with_a_trailing_newline_is_not_a_version(_Config) ->
     ?assertEqual(ok, shigoto_migration:up(?POOL)),
     ?assertEqual(~"shigoto 8", schema_comment()).
 
+lock_waits() ->
+    #{rows := [#{n := Waiting}]} =
+        shigoto_db:query(?POOL, ~"SELECT count(*) AS n FROM pg_locks WHERE NOT granted", []),
+    Waiting.
+
 schema_comment() ->
     #{rows := [#{version := Version}]} =
         shigoto_db:query(?POOL, ~"SELECT obj_description('shigoto_jobs'::regclass) AS version", []),
@@ -737,7 +743,9 @@ migrate_behind_an_archive_reader() ->
     after 5000 -> ct:fail(reader_did_not_start)
     end,
     Migrator = spawn_link(fun() -> Self ! {migrated, shigoto_migration:up(?POOL)} end),
-    timer:sleep(300),
+    %% The migration either waits on the reader's lock or, with nothing to
+    %% migrate, is done.
+    ?wait_until(not is_process_alive(Migrator) orelse lock_waits() > 0, 5000),
     Started = erlang:monotonic_time(millisecond),
     {ok, _} = shigoto_repo:claim_jobs(?POOL, ~"default", 1),
     ClaimMs = erlang:monotonic_time(millisecond) - Started,
@@ -1087,8 +1095,9 @@ test_unique_period_expiry(_Config) ->
     Unique = #{keys => [worker, args], period => 1},
     Params = #{worker => shigoto_test_worker, args => #{~"x" => 1}},
     {ok, #{} = Job1} = shigoto_repo:insert_job(?POOL, Params, #{unique => Unique}),
-    timer:sleep(1500),
-    {ok, #{} = Job2} = shigoto_repo:insert_job(?POOL, Params, #{unique => Unique}),
+    {ok, #{} = Job2} = ?wait_match(
+        {ok, #{}}, shigoto_repo:insert_job(?POOL, Params, #{unique => Unique}), 3000
+    ),
     ?assertNotEqual(maps:get(id, Job1), maps:get(id, Job2)).
 
 test_unique_states_filter(_Config) ->
@@ -1200,18 +1209,7 @@ lock_waiters() ->
     Waiting.
 
 wait_until(Check) ->
-    wait_until(Check, 200).
-
-wait_until(_Check, 0) ->
-    ct:fail(condition_not_met);
-wait_until(Check, Tries) ->
-    case Check() of
-        true ->
-            ok;
-        false ->
-            timer:sleep(25),
-            wait_until(Check, Tries - 1)
-    end.
+    ?wait_until(Check(), 5000).
 
 test_unique_worker_callback(_Config) ->
     %% shigoto_unique_worker defines unique/0
@@ -1226,8 +1224,9 @@ test_unique_opts_override(_Config) ->
     Params = #{worker => shigoto_unique_worker, args => #{~"a" => 1}},
     Unique = #{keys => [worker, args], period => 1},
     {ok, #{} = Job1} = shigoto_repo:insert_job(?POOL, Params, #{unique => Unique}),
-    timer:sleep(1500),
-    {ok, #{} = Job2} = shigoto_repo:insert_job(?POOL, Params, #{unique => Unique}),
+    {ok, #{} = Job2} = ?wait_match(
+        {ok, #{}}, shigoto_repo:insert_job(?POOL, Params, #{unique => Unique}), 3000
+    ),
     ?assertNotEqual(maps:get(id, Job1), maps:get(id, Job2)).
 
 test_unique_different_queues_allowed(_Config) ->
@@ -1345,7 +1344,7 @@ test_cancel_executing_job(_Config) ->
     %% Start async executor
     {ok, ExecPid} = shigoto_executor_sup:start_executor(Claimed, ?POOL, self()),
     ExecRef = monitor(process, ExecPid),
-    timer:sleep(100),
+    ?wait_until(shigoto_executor:running(JobId) =/= [], 2000),
     %% Cancel while executing — should kill the executor and update DB
     ok = shigoto:cancel(?POOL, JobId),
     receive

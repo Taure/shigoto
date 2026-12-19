@@ -3,6 +3,7 @@
 -moduledoc "The application holds its queues back while the schema cannot be migrated.".
 
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1, init_per_testcase/2, end_per_testcase/2]).
 -export([
@@ -593,13 +594,5 @@ stop_reader(Reader) ->
     after 5000 -> ct:fail(reader_did_not_stop)
     end.
 
-wait_for(_Check, 0) ->
-    ct:fail(condition_not_met);
 wait_for(Check, Tries) ->
-    case Check() of
-        true ->
-            ok;
-        false ->
-            timer:sleep(100),
-            wait_for(Check, Tries - 1)
-    end.
+    ?wait_until(Check(), Tries * 100).

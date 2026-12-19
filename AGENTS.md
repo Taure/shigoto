@@ -317,6 +317,13 @@ rescues jobs that are still running here.
 Add or update tests alongside every change. Use `shigoto:drain_queue/1,2` for
 deterministic synchronous processing in tests. Keep the fixture workers minimal.
 
+A test waits for what it needs with `?wait_until` or `?wait_match` from
+`proctor/include/wait.hrl` (the suites' `wait_for/1` and `await/2` are built
+on them), never a fixed `timer:sleep/1`. A sleep is left only where a case
+checks that nothing happens within a time. Every wait and
+interval in `src/` comes from configuration, so a test can shorten it rather
+than sleep through it.
+
 `rebar3 ct` runs every case and skips the bench suite. `SHIGOTO_BENCH=1` runs
 the benchmarks: they print numbers and check nothing. `SHIGOTO_SHORT=1` leaves
 out the cases that only wait on a clock in shigoto (`waits_on_a_clock/1` in

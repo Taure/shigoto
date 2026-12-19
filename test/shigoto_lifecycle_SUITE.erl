@@ -8,6 +8,7 @@ the application does with it.
 """.
 
 -include_lib("stdlib/include/assert.hrl").
+-include_lib("proctor/include/wait.hrl").
 
 -export([all/0, init_per_suite/1, end_per_suite/1, init_per_testcase/2, end_per_testcase/2]).
 -export([forward/4, span_event/4]).
@@ -2060,32 +2061,10 @@ archived(Id) ->
     Rows =/= [].
 
 await(Id, State) ->
-    await(Id, State, 200).
-
-await(Id, State, 0) ->
-    ct:fail({never_reached, State, row(Id)});
-await(Id, State, Tries) ->
-    case row(Id) of
-        #{state := State} = Row ->
-            Row;
-        _Other ->
-            timer:sleep(25),
-            await(Id, State, Tries - 1)
-    end.
+    ?wait_match(#{state := State}, row(Id), 5000).
 
 wait_for(Check) ->
-    wait_for(Check, 200).
-
-wait_for(_Check, 0) ->
-    ct:fail(condition_not_met);
-wait_for(Check, Tries) ->
-    case Check() of
-        true ->
-            ok;
-        false ->
-            timer:sleep(25),
-            wait_for(Check, Tries - 1)
-    end.
+    ?wait_until(Check(), 5000).
 
 flush_polls() ->
     receive
