@@ -41,6 +41,7 @@
     test_dependency_policy_defaults_to_the_application_setting/1,
     test_dependency_policy_applies_to_cancel_and_rescue/1,
     test_dependency_policy_is_validated_on_insert/1,
+    test_priority_is_validated_on_insert/1,
     test_a_cascaded_job_counts_in_its_batch/1,
     test_statements_run_before_the_policy_column_exists/1,
     test_a_job_naming_no_module_can_be_discarded/1,
@@ -85,6 +86,7 @@ all() ->
         test_dependency_policy_defaults_to_the_application_setting,
         test_dependency_policy_applies_to_cancel_and_rescue,
         test_dependency_policy_is_validated_on_insert,
+        test_priority_is_validated_on_insert,
         test_a_cascaded_job_counts_in_its_batch,
         test_statements_run_before_the_policy_column_exists,
         test_a_job_naming_no_module_can_be_discarded,
@@ -163,7 +165,7 @@ test_bulk_insert_empty(_Config) ->
 
 test_bulk_insert_draws_ids_in_the_order_given(_Config) ->
     {ok, #{id := BatchId}} = shigoto_batch:create(?POOL, #{}),
-    Given = lists:seq(1, 200),
+    Given = lists:seq(-100, 99),
     Plain = [#{worker => shigoto_test_worker, args => #{}, priority => N} || N <- Given],
     Batched = [Job#{batch => BatchId} || Job <- Plain],
     {ok, Singly} = shigoto_repo:insert_all(?POOL, Plain, #{}),
@@ -847,6 +849,38 @@ test_dependency_policy_applies_to_cancel_and_rescue(_Config) ->
     ?assertEqual({ok, 1}, shigoto_repo:rescue_stale_jobs(?POOL, 60)),
     ?assertMatch(#{state := ~"discarded"}, job(Stale)),
     ?assertMatch(#{state := ~"cancelled"}, job(AfterRescue)).
+
+test_priority_is_validated_on_insert(_Config) ->
+    Params = #{worker => shigoto_test_worker, args => #{}},
+    [
+        ?assertEqual(
+            {error, {invalid_priority, Priority}},
+            shigoto_repo:insert_job(?POOL, Params#{priority => Priority}, #{})
+        )
+     || Priority <- [101, -101, 2147483647, 1.5, ~"5", null]
+    ],
+    ?assertEqual(
+        {error, {invalid_priority, 101}},
+        shigoto_repo:insert_job(?POOL, #{worker => shigoto_urgent_worker, args => #{}}, #{})
+    ),
+    ?assertEqual(
+        {error, {invalid_priority, -101}},
+        shigoto_repo:insert_all(?POOL, [Params, Params#{priority => -101}], #{})
+    ),
+    ?assertMatch(
+        #{rows := [#{count := 0}]},
+        shigoto_db:query(?POOL, ~"SELECT count(*) FROM shigoto_jobs", [])
+    ),
+    {ok, [#{priority := 100}, #{priority := -100}, #{priority := 0}]} =
+        shigoto_repo:insert_all(
+            ?POOL,
+            [
+                Params#{priority => 100},
+                Params#{priority => -100},
+                #{worker => shigoto_urgent_worker, args => #{}, priority => 0}
+            ],
+            #{}
+        ).
 
 test_dependency_policy_is_validated_on_insert(_Config) ->
     Params = #{worker => shigoto_test_worker, args => #{}},

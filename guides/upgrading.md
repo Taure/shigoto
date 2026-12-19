@@ -1,5 +1,23 @@
 # Upgrading
 
+## From 2.1 to 3.0
+
+A job's `priority` is an integer from -100 to 100. An insert with another
+value, set on the job or answered by the worker's `priority/0`, answers
+`{error, {invalid_priority, Priority}}` and inserts nothing, in the testing
+modes as well. A cron entry whose worker answers one is skipped, as an entry
+with an invalid `queue/0` is. Jobs already stored keep their priority and are
+claimed as before.
+
+Before you upgrade, look for priorities outside the range:
+
+```sql
+SELECT DISTINCT priority FROM shigoto_jobs WHERE priority NOT BETWEEN -100 AND 100;
+```
+
+and change the workers and inserts that set them. Nothing else changes, and
+2.1 and 3.0 nodes can run side by side.
+
 ## From 2.0 to 2.1
 
 2.1 adds an index for claiming on PostgreSQL 18 and later. Nothing changes in

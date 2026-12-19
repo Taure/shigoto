@@ -1526,9 +1526,10 @@ own_meta(JobParams) ->
 %% What an insert refuses without asking the database.
 -spec insertable(map(), map()) -> ok | {error, term()}.
 insertable(JobParams, Opts) ->
-    case stated_policy(JobParams) of
-        {error, _} = Invalid -> Invalid;
-        {ok, _Policy} -> outside_a_batch_if_fanout(JobParams, Opts)
+    case {shigoto_job:priority(maps:get(priority, JobParams, 0)), stated_policy(JobParams)} of
+        {{error, _} = Invalid, _} -> Invalid;
+        {ok, {error, _} = Invalid} -> Invalid;
+        {ok, {ok, _Policy}} -> outside_a_batch_if_fanout(JobParams, Opts)
     end.
 
 %% No node ends a fanout job, so a batch would wait for it for ever.

@@ -19,7 +19,7 @@
 %% error term.
 
 -export([worker/1, worker_name/1, opened/1, readable/1, redact/1, new_table/0]).
--export([reserved_keys/2, result_id/1]).
+-export([reserved_keys/2, result_id/1, priority/1]).
 
 -define(WORKERS, shigoto_workers).
 -define(UNKNOWN_FOR, 30).
@@ -330,6 +330,12 @@ shown_result(Id, Result) ->
 
 json_text(Term) ->
     iolist_to_binary(json:encode(Term)).
+
+-doc false.
+%% A job's priority, if it is one: an integer from -100 to 100.
+-spec priority(term()) -> ok | {error, {invalid_priority, term()}}.
+priority(Priority) when is_integer(Priority), Priority >= -100, Priority =< 100 -> ok;
+priority(Priority) -> {error, {invalid_priority, Priority}}.
 
 -doc false.
 %% The keys of `Json` that belong to shigoto: every key that starts with
