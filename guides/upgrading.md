@@ -7,18 +7,34 @@
 or with this upgrade. Nothing in the schema changes.
 
 With an encryption key configured, 3.0 writes `v2` frames unless
-`{encryption_write_format, v1}` is set. 1.11 and later read them, so a
-rolling upgrade from 2.1, and a rollback to it, lose nothing. Two cases need a
-setting first:
+`{encryption_write_format, v1}` is set; 2.1 writes `v1` unless told otherwise.
+1.11 and later read both. Before you deploy, set the write format on every
+node and keep it, so that a node rolled back to 2.1 writes what it reads:
 
-- A node on 1.10 or earlier can still claim jobs: set
-  `{encryption_write_format, v1}` until none can.
-- `{encryption_read_formats, [v1]}` is set: 3.0 refuses to start with it,
-  since it would write what it cannot read. Add `v2` to it, or set
-  `{encryption_write_format, v1}`.
+- `{encryption_write_format, v2}` from 1.11 to 2.1, without
+  `require_encrypted`.
+- `{encryption_write_format, v1}` while a node on 1.10 or earlier can claim
+  jobs, and with `{require_encrypted, true}`.
 
-Then run `shigoto:reencrypt()` once, as
-[Upgrading encryption](encryption.md#upgrading-encryption) describes.
+3.0 does not start when the write format is not in `encryption_read_formats`,
+or when `require_encrypted` is set and the write format is not. Under `v2`,
+`require_encrypted` also refuses plaintext results and batch callback args,
+which 2.1 writing `v1` left in the clear. With `require_encrypted`, move to
+`v2` in this order:
+
+1. Deploy 3.0 with `{encryption_write_format, v1}`.
+2. On every node, set `{require_encrypted, false}` and
+   `{encryption_write_format, v2}`.
+3. Run `shigoto:reencrypt()` until it reports `failed => 0` and
+   `skipped => 0`.
+4. Set `{require_encrypted, true}` again.
+
+Run `shigoto:reencrypt()` from a 3.0 node once no 2.1 node is left: run on
+2.1 it writes `v2` results and callback args back in the clear. See
+[Upgrading encryption](encryption.md#upgrading-encryption).
+
+`shigoto_crypto:decrypt/1` opens `v1` frames only. Read
+jobs with `shigoto:get_job/1`.
 
 A job's `priority` is an integer from -100 to 100. An insert with another
 value, set on the job or answered by the worker's `priority/0`, answers

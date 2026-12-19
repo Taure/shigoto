@@ -136,7 +136,17 @@ Why a value was not opened: it does not decrypt under any configured key
 seal(Plain, Context) when is_binary(Plain) ->
     case keys() of
         [] -> Plain;
-        [Key | _] -> sealed(shigoto_config:encryption_write_format(), Key, Plain, Context)
+        [Key | _] -> sealed(written_format(), Key, Plain, Context)
+    end.
+
+%% The boot refuses a format that is not read; this refuses it when the settings
+%% were changed while the application runs, before a frame no node opens is
+%% stored.
+written_format() ->
+    Format = shigoto_config:encryption_write_format(),
+    case lists:member(Format, shigoto_config:encryption_read_formats()) of
+        true -> Format;
+        false -> error({shigoto_crypto, {format_not_read, Format}})
     end.
 
 sealed(v1, Key, Plain, {Column, _Bound} = Context) when
@@ -282,11 +292,15 @@ reseal(Stored, Context) when is_binary(Stored) ->
 
 %% A frame is opened before it is called current: one that was moved to
 %% another row or column names the right key and still does not open here.
-reopened(Frame, Key, Stored, Context) ->
+%% A v2 frame is never written back as v1, which binds nothing and leaves
+%% results and callback args in the clear: under `v1` it is only moved to the
+%% newest key.
+reopened({Version, _Encoded} = Frame, Key, Stored, Context) ->
     case open(Stored, Context) of
         {ok, Plain} ->
             case is_current(Frame, Key) of
                 true -> current;
+                false when Version =:= v2 -> {resealed, sealed(v2, Key, Plain, Context)};
                 false -> resealed(Plain, Stored, Context)
             end;
         {error, _} = Failed ->
@@ -304,7 +318,7 @@ resealed(Plain, Stored, Context) ->
 %% A v1 frame does not say which key wrote it; it is current when the newest
 %% key opens it.
 is_current({Version, Encoded}, Key) ->
-    shigoto_config:encryption_write_format() =:= Version andalso
+    (Version =:= v2 orelse shigoto_config:encryption_write_format() =:= Version) andalso
         try base64:decode(Encoded) of
             Frame -> is_under(Version, Frame, Key)
         catch
@@ -464,8 +478,9 @@ encrypt(Plain) when is_binary(Plain) ->
 -doc """
 Decrypt a v1 frame; anything else is answered as it is. Raises
 `error({shigoto_crypto, decrypt_failed})` for a frame that does not open, where
-earlier releases answered the ciphertext. Kept for callers of earlier releases;
-shigoto itself does not use it.
+earlier releases answered the ciphertext, and for every v2 frame, which is what
+is written by default from 3.0. Kept for callers of earlier releases; shigoto
+itself does not use it. Read jobs with `shigoto:get_job/1` instead.
 """.
 -spec decrypt(binary()) -> binary().
 decrypt(Stored) when is_binary(Stored) ->

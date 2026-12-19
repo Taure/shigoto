@@ -71,18 +71,21 @@ Insert functions answer the row as stored: `args` in the map returned by
 
 ## Upgrading encryption
 
-From a release that writes v1 (2.1 and earlier with the default), with a key
+From a release that writes v1 (2.1 and earlier by default), with a key
 configured:
 
-1. From 1.11 to 2.1: deploy 3.0 to every node, in any order. It writes v2,
-   which those releases read, so while both run, and after a rollback, every
-   node can run every job. Skip to step 3.
-2. From 1.10 or earlier: set `{encryption_write_format, v1}` and deploy 3.0
-   to every node. It writes v1, as 1.10 does, and reads v1 and v2. Once every
-   node runs 3.0 and you will not go back to 1.10, remove the setting on every
-   node. New values are written as v2; nodes that still have the setting read
-   them.
-3. Run `shigoto:reencrypt()` once. It rewrites stored jobs, archived jobs and
+1. Set the write format on every node and deploy 3.0, in any order:
+   `{encryption_write_format, v2}` from 1.11 to 2.1, and
+   `{encryption_write_format, v1}` from 1.10 or earlier or with
+   `{require_encrypted, true}`. Keep the setting: a node rolled back to 2.1
+   writes v1 unless told otherwise. 1.11 and later read both, so while
+   releases are mixed, and after a rollback, every node can run every job.
+2. If you set v1: once every node runs 3.0 and you will not go back to 1.10,
+   set `{encryption_write_format, v2}` on every node, with
+   `{require_encrypted, false}` until step 4. New values are written as v2;
+   nodes that still write v1 read them.
+3. Run `shigoto:reencrypt()` once, from a 3.0 node: run on 2.1 it writes v2
+   results and callback args back in the clear. It rewrites stored jobs, archived jobs and
    batches as v2, encrypts what was plaintext, moves every `unique_key` to
    the HMAC under the current key, and writes into the `meta` of every waiting
    job which jobs it waits for (`_shigoto_deps`), which is what a job is
