@@ -25,7 +25,8 @@ setting, never a key. Once per boot it logs
 (`shigoto_config:shutdown_budget/0`).
 
 An error a retry cannot fix (SQLSTATE class 42, such as
-`42501 insufficient_privilege`) skips the sleeps. On Kubernetes, give the pod a
+`42501 insufficient_privilege`, or `not_owner` for a role that does not own the
+tables) skips the sleeps. On Kubernetes, give the pod a
 `startupProbe` (for example `failureThreshold: 30`, `periodSeconds: 5`) so the
 liveness probe does not restart it during this window.
 """.

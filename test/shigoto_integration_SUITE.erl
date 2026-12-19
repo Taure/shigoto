@@ -33,7 +33,8 @@
     test_claim_order_index_is_built_from_postgresql_18/1,
     test_version_7_is_current_before_postgresql_18/1,
     test_migration_keeps_a_claim_order_index_an_operator_built/1,
-    test_migration_refuses_a_claim_order_index_whose_build_failed/1,
+    test_migration_reports_a_claim_order_index_whose_build_failed/1,
+    test_migration_reports_a_relation_that_took_the_claim_index_name/1,
     test_schema_without_a_version_is_current_with_what_its_server_gets/1,
     test_huge_schema_comment_is_not_a_version/1,
     test_migration_does_not_queue_behind_a_reader/1,
@@ -114,7 +115,8 @@ all() ->
         test_claim_order_index_is_built_from_postgresql_18,
         test_version_7_is_current_before_postgresql_18,
         test_migration_keeps_a_claim_order_index_an_operator_built,
-        test_migration_refuses_a_claim_order_index_whose_build_failed,
+        test_migration_reports_a_claim_order_index_whose_build_failed,
+        test_migration_reports_a_relation_that_took_the_claim_index_name,
         test_schema_without_a_version_is_current_with_what_its_server_gets,
         test_huge_schema_comment_is_not_a_version,
         test_migration_does_not_queue_behind_a_reader,
@@ -513,7 +515,9 @@ test_migration_keeps_a_claim_order_index_an_operator_built(_Config) ->
         ok = as_migrated()
     end.
 
-test_migration_refuses_a_claim_order_index_whose_build_failed(_Config) ->
+%% Version 8 drops nothing, so an index claims cannot use is reported, not
+%% refused: the version is recorded and the queues start.
+test_migration_reports_a_claim_order_index_whose_build_failed(_Config) ->
     ok = as_version_6(),
     _ = [
         {ok, _} = shigoto_repo:insert_job(?POOL, #{worker => shigoto_test_worker, args => #{}}, #{})
@@ -531,16 +535,37 @@ test_migration_refuses_a_claim_order_index_whose_build_failed(_Config) ->
         )
     ),
     ?assertMatch({_, false}, claim_order_index()),
+    ok = shigoto_log_probe:attach(),
     try
-        ?assertEqual(
-            {error, {invalid_index, [~"shigoto_jobs_claim_order_idx"]}},
-            shigoto_migration:up(?POOL)
-        ),
-        ?assertEqual(~"shigoto 6", schema_comment())
+        ?assertEqual(ok, shigoto_migration:up(?POOL)),
+        ?assertMatch(#{kind := ~"i"}, unusable_claim_index()),
+        ?assertEqual(~"shigoto 8", schema_comment())
     after
+        shigoto_log_probe:detach(),
         ok = as_migrated()
-    end,
-    ?assertEqual(~"shigoto 8", schema_comment()).
+    end.
+
+%% A role that may create tables in the schema can take the index's name.
+%% `CREATE INDEX IF NOT EXISTS` is satisfied by it, so it is reported.
+test_migration_reports_a_relation_that_took_the_claim_index_name(_Config) ->
+    ok = as_version_6(),
+    #{} = shigoto_db:query(?POOL, ~"CREATE TABLE shigoto_jobs_claim_order_idx (x int)", []),
+    ok = shigoto_log_probe:attach(),
+    try
+        ?assertEqual(ok, shigoto_migration:up(?POOL)),
+        ?assertMatch(#{kind := ~"r", owner := _}, unusable_claim_index()),
+        ?assertEqual(~"shigoto 8", schema_comment())
+    after
+        shigoto_log_probe:detach(),
+        #{} = shigoto_db:query(?POOL, ~"DROP TABLE shigoto_jobs_claim_order_idx", []),
+        ok = as_migrated()
+    end.
+
+unusable_claim_index() ->
+    receive
+        {log, warning, #{msg := ~"shigoto_claim_index_unusable"} = Report} -> Report
+    after 2000 -> ct:fail(no_unusable_claim_index_warning)
+    end.
 
 %% Without its comment a schema is current with all of the newest versions in
 %% place. Before PostgreSQL 18 that is version 7's column. From 18 on it is

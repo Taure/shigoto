@@ -178,7 +178,8 @@ queues:
   `shigoto:health/0` answers `{error, #{reason => migration_pending}}`.
 
 An error a retry cannot fix (SQLSTATE class 42, such as
-`42501 insufficient_privilege`) skips the remaining boot attempts and goes
+`42501 insufficient_privilege`, or `not_owner` for a role that does not own the
+tables) skips the remaining boot attempts and goes
 straight to the background retry. Boot blocks the release while it migrates:
 about 45 seconds at worst with the database unreachable, plus any wait for
 another node's migration. On Kubernetes, cover that with a `startupProbe`.

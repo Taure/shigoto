@@ -19,12 +19,9 @@ Migrations are idempotent and safe to run multiple times.
 %% 18 skips the jobs in it that are not due yet, an older server reads past
 %% every one of them.
 -define(SKIPS_FROM, 180000).
-%% The indexes versions 7 and 8 build, which an operator may have built first.
+%% The indexes version 7 builds, which an operator may have built first.
 -define(BUILT_INDEXES, [
-    ~"shigoto_jobs_claimable_idx",
-    ~"shigoto_jobs_waiting_on_idx",
-    ~"shigoto_batches_active_idx",
-    ?CLAIM_ORDER_INDEX
+    ~"shigoto_jobs_claimable_idx", ~"shigoto_jobs_waiting_on_idx", ~"shigoto_batches_active_idx"
 ]).
 
 -doc """
@@ -73,8 +70,17 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS shigoto_jobs_claim_order_idx
   WHERE state IN ('available', 'retryable') AND depends_on = '{}';
 ```
 
+Run it as the owner of the tables, in a session whose `search_path` is the
+application's (`SHOW search_path` as the application's role), so that it lands
+on the application's `shigoto_jobs`.
+
 Nothing but the index changes, so nodes on version 7 keep working against a
-version 8 schema and claim through the index as well.
+version 8 schema and claim through the index as well. For the same reason an
+index of that name that claims cannot use (a concurrent build that failed, or
+a relation of that name that is not an index on `shigoto_jobs`) does not stop
+the migration: it logs `shigoto_claim_index_unusable` with what the relation
+is and who owns it, and records the version. A failed build is still written
+to on every insert: drop it and build it again.
 
 Before PostgreSQL 18 the migration does not build the index, and a schema at
 version 7 is current there: nothing runs and nothing is locked. The index has a
@@ -125,7 +131,7 @@ its lock only for the catalog changes.
 
 A concurrent build that fails or is cancelled leaves its index behind, marked
 invalid: it has the name and is never used. The migration looks for that before
-it changes anything. With one of these indexes invalid it logs
+it changes anything. With one of the three invalid it logs
 `shigoto_migration_invalid_index`, answers `{error, {invalid_index, Names}}`
 and leaves the schema as it was, old claim index included, so nodes on the
 previous version keep claiming as before. `DROP INDEX CONCURRENTLY` the index,
@@ -148,6 +154,11 @@ one table while it waits on another. When a long transaction (a slow reader, an
 open batch) keeps a table past the bound, the migration rolls back and answers
 `{error, lock_timeout}`: retry it, or run migrations from one node at a quiet
 moment. The boot retries and `m:shigoto_migrator` retry it for you.
+
+A role that does not own `shigoto_jobs` cannot change the schema. `up/1`
+answers `{error, not_owner}` for it before it takes any lock: anyone with
+`UPDATE` on a table gets its lock, and the wait for it would hold every claim
+and insert back while it lasted, on every retry.
 
 Stops at the first statement that fails, rolls back, and answers
 `{error, Reason}` (a server error cut down by `shigoto_db:reduced/1`). A
@@ -180,6 +191,7 @@ locked(Pool) ->
                 true ->
                     ok;
                 false ->
+                    owned(Pool),
                     lock_tables(Pool),
                     built_or_missing(Pool),
                     answered(
@@ -189,7 +201,8 @@ locked(Pool) ->
                                 v4_statements() ++ v5_statements() ++ v6_statements() ++
                                 v7_statements() ++ v8_statements() ++ [version_statement()]
                         )
-                    )
+                    ),
+                    claim_index_checked(Pool)
             end,
             announced_on(Pool, Channel)
         end)
@@ -198,6 +211,7 @@ locked(Pool) ->
         throw:{?MODULE, lock_timeout} -> {error, lock_timeout};
         throw:{?MODULE, {pgsql_error, #{code := ~"55P03"}}} -> {error, lock_timeout};
         throw:{?MODULE, {invalid_index, _} = Invalid} -> {error, Invalid};
+        throw:{?MODULE, not_owner} -> {error, not_owner};
         throw:{?MODULE, Reason} -> {error, shigoto_db:reduced(Reason)};
         error:{shigoto_db, Reason} -> {error, Reason}
     end.
@@ -261,7 +275,9 @@ unstamped(Pool) ->
                 FROM pg_index i
                 JOIN pg_class c ON c.oid = i.indexrelid
                 JOIN pg_namespace n ON n.oid = c.relnamespace
+                JOIN pg_class t ON t.oid = i.indrelid
                 WHERE n.nspname = current_schema() AND c.relname = $1 AND i.indisvalid
+                AND t.relname = 'shigoto_jobs' AND t.relnamespace = n.oid
             )
         ) AS found
         """,
@@ -297,6 +313,24 @@ recorded(<<"shigoto ", Number/binary>>) ->
     end;
 recorded(_Comment) ->
     0.
+
+%% Only the owner of the tables can change them. Anyone with UPDATE on a table
+%% gets its ACCESS EXCLUSIVE lock, though, and would hold every claim and
+%% insert behind the wait for it before the first statement refused them. So a
+%% role that is not the owner is turned away first, without a lock. A fresh
+%% database has no table to own yet; there the first CREATE answers for it.
+owned(Pool) ->
+    SQL =
+        ~"""
+        SELECT pg_has_role(current_user, c.relowner, 'USAGE') AS owner
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relname = 'shigoto_jobs' AND n.nspname = current_schema()
+        """,
+    case shigoto_db:query(Pool, SQL, []) of
+        #{rows := [#{owner := false}]} -> throw({?MODULE, not_owner});
+        #{rows := _OwnerOrNoTable} -> ok;
+        {error, Reason} -> throw({?MODULE, Reason})
+    end.
 
 %% Take every table lock the DDL needs in one statement, so the first ALTER
 %% never holds shigoto_jobs while a later one waits on another table with every
@@ -350,6 +384,40 @@ built_or_missing(Pool) ->
                     ~"DROP INDEX CONCURRENTLY each one, build it again with CREATE INDEX CONCURRENTLY, then run the migration"
             }),
             throw({?MODULE, {invalid_index, Invalid}});
+        {error, Reason} ->
+            throw({?MODULE, Reason})
+    end.
+
+%% Version 8 drops nothing, so an index of that name that claims cannot use
+%% costs speed, not correctness: it is reported, not refused. It may be a
+%% failed concurrent build, or another relation that took the name, which
+%% `CREATE INDEX IF NOT EXISTS` takes for the index. Before PostgreSQL 18 the
+%% index is not built, and its absence is nothing to report.
+claim_index_checked(Pool) ->
+    SQL =
+        ~"""
+        SELECT c.relkind::text AS kind, pg_get_userbyid(c.relowner) AS owner,
+               COALESCE(i.indisvalid AND t.relname = 'shigoto_jobs' AND t.relnamespace = n.oid, false)
+                 AS usable
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_index i ON i.indexrelid = c.oid
+        LEFT JOIN pg_class t ON t.oid = i.indrelid
+        WHERE n.nspname = current_schema() AND c.relname = $1
+        """,
+    case shigoto_db:query(Pool, SQL, [?CLAIM_ORDER_INDEX]) of
+        #{rows := [#{usable := false, kind := Kind, owner := Owner}]} ->
+            ?LOG_WARNING(#{
+                msg => ~"shigoto_claim_index_unusable",
+                pool => Pool,
+                name => ?CLAIM_ORDER_INDEX,
+                kind => Kind,
+                owner => Owner,
+                action =>
+                    ~"drop it (its owner can), then build the index with CREATE INDEX CONCURRENTLY; claims run without it until then"
+            });
+        #{rows := _UsableOrMissing} ->
+            ok;
         {error, Reason} ->
             throw({?MODULE, Reason})
     end.
