@@ -177,7 +177,7 @@ sealed(v2, Key, Plain, Context) ->
 %%
 %% A value that is not a frame is plaintext, and is answered as it is unless
 %% `require_encrypted` is set and covers that column: args, meta and cron
-%% args always, results and callback args when the stated write format is `v2`. An empty `meta` is always accepted: it is the column's
+%% args always, results and callback args when the write format is `v2`. An empty `meta` is always accepted: it is the column's
 %% default.
 -spec open(binary(), context()) -> {ok, binary()} | {error, failure()}.
 open(Stored, Context) when is_binary(Stored) ->
@@ -202,7 +202,7 @@ plaintext(Stored, {Column, _Bound}) ->
 is_covered(meta, Stored) ->
     Stored =/= ~"{}";
 is_covered(Column, _Stored) when Column =:= result; Column =:= callback_args ->
-    shigoto_config:stated_write_format() =:= v2;
+    shigoto_config:encryption_write_format() =:= v2;
 is_covered(_Column, _Stored) ->
     true.
 
