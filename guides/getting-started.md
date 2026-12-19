@@ -178,7 +178,8 @@ queues:
   `shigoto:health/0` answers `{error, #{reason => migration_pending}}`.
 
 An error a retry cannot fix (SQLSTATE class 42, such as
-`42501 insufficient_privilege`) skips the remaining boot attempts and goes
+`42501 insufficient_privilege`, or `not_owner` for a role that does not own the
+tables) skips the remaining boot attempts and goes
 straight to the background retry. Boot blocks the release while it migrates:
 about 45 seconds at worst with the database unreachable, plus any wait for
 another node's migration. On Kubernetes, cover that with a `startupProbe`.
@@ -212,9 +213,10 @@ of stalling job claims behind it. Retry it, or run migrations from one node at
 a quiet moment.
 
 Upgrading from shigoto 1.9.x, whose schema carries no version comment: when the
-tables already have the newest columns, `up/1` treats the schema as current,
-logs `shigoto_schema_unstamped` once and runs no DDL, so an application role
-that may only read and write rows still boots with its queues. Run
+tables already have the newest columns (and, on PostgreSQL 18 or later,
+`shigoto_jobs_claim_order_idx`), `up/1` treats the schema as current, logs
+`shigoto_schema_unstamped` once and runs no DDL, so an application role that
+may only read and write rows still boots with its queues. Run
 `shigoto_migration:up/1` once as the table owner to record the version.
 
 ## Create a Worker

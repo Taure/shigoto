@@ -10,6 +10,8 @@
     notifier_survives_while_queues_wait/1,
     a_queue_failing_on_the_late_path_is_logged/1,
     boot_does_not_retry_a_refused_migration/1,
+    a_role_that_does_not_own_the_tables_takes_no_lock/1,
+    a_role_that_may_not_create_the_tables_is_refused_once/1,
     the_migrator_stops_before_the_queue_supervisor/1,
     retries_asked_together_run_once/1,
     an_unstamped_schema_boots_with_a_dml_role/1,
@@ -25,6 +27,7 @@
 -define(POOL, shigoto_test_pool).
 -define(LIMITED_POOL, shigoto_limited_pool).
 -define(DML_POOL, shigoto_dml_pool).
+-define(EMPTY_POOL, shigoto_empty_pool).
 
 all() ->
     [
@@ -32,6 +35,8 @@ all() ->
         notifier_survives_while_queues_wait,
         a_queue_failing_on_the_late_path_is_logged,
         boot_does_not_retry_a_refused_migration,
+        a_role_that_does_not_own_the_tables_takes_no_lock,
+        a_role_that_may_not_create_the_tables_is_refused_once,
         the_migrator_stops_before_the_queue_supervisor,
         retries_asked_together_run_once,
         an_unstamped_schema_boots_with_a_dml_role,
@@ -273,7 +278,7 @@ queues_wait_for_the_migration(_Config) ->
     ok = wait_for(fun() -> whereis(shigoto_migrator) =:= undefined end, 50),
     ?assertEqual(not_running, shigoto_migrator:retry_now()),
     ?assertMatch(
-        #{rows := [#{version := ~"shigoto 7"}]},
+        #{rows := [#{version := ~"shigoto 8"}]},
         shigoto_db:query(?POOL, ~"SELECT obj_description('shigoto_jobs'::regclass) AS version", [])
     ).
 
@@ -356,11 +361,73 @@ boot_does_not_retry_a_refused_migration(_Config) ->
         }
     ),
     #{} = shigoto_db:query(?POOL, ~"COMMENT ON TABLE shigoto_jobs IS 'shigoto 5'", []),
-    ?assertMatch(
-        {error, {pgsql_error, #{code := ~"42501"}}}, shigoto_migration:up(?LIMITED_POOL)
-    ),
+    ?assertEqual({error, not_owner}, shigoto_migration:up(?LIMITED_POOL)),
     Started = erlang:monotonic_time(millisecond),
     ?assertNot(shigoto_migrator:boot(?LIMITED_POOL)),
+    ?assert(erlang:monotonic_time(millisecond) - Started < 1000).
+
+%% A role with UPDATE on the jobs table gets its ACCESS EXCLUSIVE lock, and
+%% every claim and insert would wait behind its wait for it, on each retry,
+%% before the first statement refused it. With another transaction writing,
+%% that wait is the whole lock_timeout.
+a_role_that_does_not_own_the_tables_takes_no_lock(_Config) ->
+    ok = refused_migration(),
+    Self = self(),
+    Writer = spawn_link(fun() ->
+        shigoto_db:transaction(?POOL, fun() ->
+            {ok, _} = shigoto_repo:insert_job(
+                ?POOL, #{worker => shigoto_test_worker, args => #{}}, #{}
+            ),
+            Self ! writing,
+            receive
+                stop -> ok
+            end
+        end)
+    end),
+    receive
+        writing -> ok
+    after 5000 -> ct:fail(writer_did_not_start)
+    end,
+    try
+        {Micros, Result} = timer:tc(fun() -> shigoto_migration:up(?DML_POOL) end),
+        ?assertEqual({error, not_owner}, Result),
+        ?assert(Micros < 250000)
+    after
+        Writer ! stop
+    end.
+
+%% In a schema with no tables there is nothing to own: the first CREATE is
+%% what refuses the role, with an error a retry cannot fix.
+a_role_that_may_not_create_the_tables_is_refused_once(_Config) ->
+    _ = [
+        #{} = shigoto_db:query(?POOL, SQL, [])
+     || SQL <- [
+            ~"CREATE SCHEMA IF NOT EXISTS shigoto_empty",
+            ~"""
+            DO $$ BEGIN
+              IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'shigoto_empty') THEN
+                CREATE ROLE shigoto_empty LOGIN PASSWORD 'empty';
+              END IF;
+            END $$
+            """,
+            ~"GRANT USAGE ON SCHEMA shigoto_empty TO shigoto_empty",
+            ~"ALTER ROLE shigoto_empty SET search_path = shigoto_empty"
+        ]
+    ],
+    case
+        shigoto_db:start_pool(
+            ?EMPTY_POOL,
+            (connection())#{user => "shigoto_empty", password => "empty", pool_size => 1}
+        )
+    of
+        {ok, _} -> ok;
+        {error, {already_started, _}} -> ok
+    end,
+    ?assertMatch(
+        {error, {pgsql_error, #{code := ~"42501"}}}, shigoto_migration:up(?EMPTY_POOL)
+    ),
+    Started = erlang:monotonic_time(millisecond),
+    ?assertNot(shigoto_migrator:boot(?EMPTY_POOL)),
     ?assert(erlang:monotonic_time(millisecond) - Started < 1000).
 
 retries_asked_together_run_once(_Config) ->

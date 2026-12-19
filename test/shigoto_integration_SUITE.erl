@@ -30,6 +30,13 @@
     test_current_migration_does_not_block_claims/1,
     test_migration_behind_a_reader_times_out/1,
     test_newer_schema_is_left_alone/1,
+    test_claim_order_index_is_built_from_postgresql_18/1,
+    test_a_move_to_postgresql_18_builds_the_claim_order_index/1,
+    test_version_7_is_current_before_postgresql_18/1,
+    test_migration_keeps_a_claim_order_index_an_operator_built/1,
+    test_migration_reports_a_claim_order_index_whose_build_failed/1,
+    test_migration_reports_a_relation_that_took_the_claim_index_name/1,
+    test_schema_without_a_version_is_current_with_what_its_server_gets/1,
     test_huge_schema_comment_is_not_a_version/1,
     test_migration_does_not_queue_behind_a_reader/1,
     test_migration_succeeds_under_steady_writes/1,
@@ -106,6 +113,13 @@ all() ->
         test_current_migration_does_not_block_claims,
         test_migration_behind_a_reader_times_out,
         test_newer_schema_is_left_alone,
+        test_claim_order_index_is_built_from_postgresql_18,
+        test_a_move_to_postgresql_18_builds_the_claim_order_index,
+        test_version_7_is_current_before_postgresql_18,
+        test_migration_keeps_a_claim_order_index_an_operator_built,
+        test_migration_reports_a_claim_order_index_whose_build_failed,
+        test_migration_reports_a_relation_that_took_the_claim_index_name,
+        test_schema_without_a_version_is_current_with_what_its_server_gets,
         test_huge_schema_comment_is_not_a_version,
         test_migration_does_not_queue_behind_a_reader,
         test_migration_succeeds_under_steady_writes,
@@ -303,7 +317,7 @@ test_migration_behind_a_reader_times_out(_Config) ->
         ok = shigoto_migration:up(?POOL)
     end,
     ?assertMatch(
-        #{rows := [#{version := ~"shigoto 7"}]},
+        #{rows := [#{version := ~"shigoto 8"}]},
         shigoto_db:query(?POOL, ~"SELECT obj_description('shigoto_jobs'::regclass) AS version", [])
     ).
 
@@ -332,7 +346,7 @@ test_migration_keeps_the_indexes_an_operator_built(_Config) ->
     %% The same indexes, not ones built again under the table lock.
     ?assertEqual(Built, version_7_indexes()),
     ?assertNot(index_exists(~"shigoto_jobs_queue_state_idx")),
-    ?assertEqual(~"shigoto 7", schema_comment()).
+    ?assertEqual(~"shigoto 8", schema_comment()).
 
 test_migration_refuses_an_index_whose_build_failed(_Config) ->
     ok = as_version_6(),
@@ -374,7 +388,7 @@ test_migration_refuses_an_index_whose_build_failed(_Config) ->
         [{_, {_, true}}, {_, {_, true}}, {_, {_, true}}], version_7_indexes()
     ),
     ?assertNot(index_exists(~"shigoto_jobs_queue_state_idx")),
-    ?assertEqual(~"shigoto 7", schema_comment()).
+    ?assertEqual(~"shigoto 8", schema_comment()).
 
 %% The schema a 1.10 node left: version 7's indexes and column gone, the claim
 %% index version 7 drops back in place.
@@ -385,6 +399,7 @@ as_version_6() ->
             ~"DROP INDEX IF EXISTS shigoto_jobs_claimable_idx",
             ~"DROP INDEX IF EXISTS shigoto_jobs_waiting_on_idx",
             ~"DROP INDEX IF EXISTS shigoto_batches_active_idx",
+            ~"DROP INDEX IF EXISTS shigoto_jobs_claim_order_idx",
             <<
                 "CREATE INDEX IF NOT EXISTS shigoto_jobs_queue_state_idx "
                 "ON shigoto_jobs (queue, state, scheduled_at) WHERE state = 'available'"
@@ -410,6 +425,206 @@ version_7_indexes() ->
     ),
     [{Name, {Oid, Valid}} || #{name := Name, oid := Oid, valid := Valid} <- Rows].
 
+%% The schema a 2.0 node left: all of version 7, without version 8's index.
+as_version_7() ->
+    _ = [
+        #{} = shigoto_db:query(?POOL, SQL, [])
+     || SQL <- [
+            ~"DROP INDEX IF EXISTS shigoto_jobs_claim_order_idx",
+            ~"COMMENT ON TABLE shigoto_jobs IS 'shigoto 7'"
+        ]
+    ],
+    ok.
+
+%% `{Oid, Valid}` of version 8's index, or `missing`.
+claim_order_index() ->
+    #{rows := Rows} = shigoto_db:query(
+        ?POOL,
+        ~"""
+        SELECT c.oid::bigint AS oid, i.indisvalid AS valid
+        FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+        WHERE c.relname = 'shigoto_jobs_claim_order_idx'
+        """,
+        []
+    ),
+    case Rows of
+        [#{oid := Oid, valid := Valid}] -> {Oid, Valid};
+        [] -> missing
+    end.
+
+%% PostgreSQL 18 skips the jobs in the index that are not due yet. An older
+%% server reads past every one of them, so it is not given the index.
+skips_ahead() ->
+    #{rows := [#{skips := Skips}]} = shigoto_db:query(
+        ?POOL, ~"SELECT current_setting('server_version_num')::int >= 180000 AS skips", []
+    ),
+    Skips.
+
+%% What the cases below leave behind: the schema a migration from nothing
+%% makes on this server.
+as_migrated() ->
+    #{} = shigoto_db:query(?POOL, ~"DROP INDEX IF EXISTS shigoto_jobs_claim_order_idx", []),
+    #{} = shigoto_db:query(?POOL, ~"COMMENT ON TABLE shigoto_jobs IS 'shigoto 6'", []),
+    ok = shigoto_migration:up(?POOL).
+
+test_claim_order_index_is_built_from_postgresql_18(_Config) ->
+    ok = as_version_6(),
+    ok = shigoto_log_probe:attach(),
+    try
+        ok = shigoto_migration:up(?POOL),
+        ?assertEqual(~"shigoto 8", schema_comment()),
+        case skips_ahead() of
+            true -> ?assertMatch({_, true}, claim_order_index());
+            false -> ?assertEqual(missing, claim_order_index())
+        end,
+        ok = nothing_reported(),
+        %% Beside the index version 7 built, not in its place.
+        ?assert(index_exists(~"shigoto_jobs_claimable_idx"))
+    after
+        shigoto_log_probe:detach()
+    end.
+
+%% A schema that recorded version 8 on an older server has no index. On
+%% PostgreSQL 18 it is not current until it has one, so the move to 18 does
+%% not leave it without the index for good.
+test_a_move_to_postgresql_18_builds_the_claim_order_index(_Config) ->
+    #{} = shigoto_db:query(?POOL, ~"DROP INDEX IF EXISTS shigoto_jobs_claim_order_idx", []),
+    ?assertEqual(~"shigoto 8", schema_comment()),
+    try
+        ok = shigoto_migration:up(?POOL),
+        ?assertEqual(~"shigoto 8", schema_comment()),
+        case skips_ahead() of
+            true -> ?assertMatch({_, true}, claim_order_index());
+            false -> ?assertEqual(missing, claim_order_index())
+        end
+    after
+        ok = as_migrated()
+    end.
+
+%% Version 8 is nothing before PostgreSQL 18, so a schema at version 7 is left
+%% alone there, as a current one is: a node whose role may not migrate starts.
+test_version_7_is_current_before_postgresql_18(_Config) ->
+    ok = as_version_7(),
+    try
+        ok = shigoto_migration:up(?POOL),
+        case skips_ahead() of
+            true ->
+                ?assertMatch({_, true}, claim_order_index()),
+                ?assertEqual(~"shigoto 8", schema_comment());
+            false ->
+                ?assertEqual(missing, claim_order_index()),
+                ?assertEqual(~"shigoto 7", schema_comment())
+        end
+    after
+        ok = as_migrated()
+    end.
+
+test_migration_keeps_a_claim_order_index_an_operator_built(_Config) ->
+    ok = as_version_6(),
+    ok = shigoto_log_probe:attach(),
+    try
+        #{} = shigoto_db:query(
+            ?POOL,
+            ~"""
+            CREATE INDEX CONCURRENTLY IF NOT EXISTS shigoto_jobs_claim_order_idx
+            ON shigoto_jobs (queue, priority DESC, scheduled_at, id)
+            WHERE state IN ('available', 'retryable') AND depends_on = '{}'
+            """,
+            []
+        ),
+        {_, true} = Built = claim_order_index(),
+        ok = shigoto_migration:up(?POOL),
+        %% On every server: one built by hand before PostgreSQL 18 stays too.
+        ?assertEqual(Built, claim_order_index()),
+        ?assertEqual(~"shigoto 8", schema_comment()),
+        ok = nothing_reported()
+    after
+        shigoto_log_probe:detach(),
+        ok = as_migrated()
+    end.
+
+%% Version 8 drops nothing, so an index claims cannot use is reported, not
+%% refused: the version is recorded and the queues start.
+test_migration_reports_a_claim_order_index_whose_build_failed(_Config) ->
+    ok = shigoto_log_probe:attach(),
+    try
+        ok = as_version_6(),
+        _ = [
+            {ok, _} = shigoto_repo:insert_job(
+                ?POOL, #{worker => shigoto_test_worker, args => #{}}, #{}
+            )
+         || _ <- [1, 2]
+        ],
+        ?assertMatch(
+            {error, _},
+            shigoto_db:query(
+                ?POOL,
+                ~"""
+                CREATE UNIQUE INDEX CONCURRENTLY shigoto_jobs_claim_order_idx
+                ON shigoto_jobs (queue) WHERE state IN ('available', 'retryable')
+                """,
+                []
+            )
+        ),
+        ?assertMatch({_, false}, claim_order_index()),
+        ?assertEqual(ok, shigoto_migration:up(?POOL)),
+        ?assertMatch(#{kind := ~"i"}, unusable_claim_index()),
+        ?assertEqual(~"shigoto 8", schema_comment())
+    after
+        shigoto_log_probe:detach(),
+        ok = as_migrated()
+    end.
+
+%% A role that may create tables in the schema can take the index's name.
+%% `CREATE INDEX IF NOT EXISTS` is satisfied by it, so it is reported.
+test_migration_reports_a_relation_that_took_the_claim_index_name(_Config) ->
+    ok = as_version_6(),
+    #{} = shigoto_db:query(?POOL, ~"CREATE TABLE shigoto_jobs_claim_order_idx (x int)", []),
+    ok = shigoto_log_probe:attach(),
+    try
+        ?assertEqual(ok, shigoto_migration:up(?POOL)),
+        ?assertMatch(#{kind := ~"r", owner := _}, unusable_claim_index()),
+        ?assertEqual(~"shigoto 8", schema_comment())
+    after
+        shigoto_log_probe:detach(),
+        #{} = shigoto_db:query(?POOL, ~"DROP TABLE shigoto_jobs_claim_order_idx", []),
+        ok = as_migrated()
+    end.
+
+nothing_reported() ->
+    receive
+        {log, warning, #{msg := ~"shigoto_claim_index_unusable"} = Report} ->
+            ct:fail({reported_a_usable_index, Report})
+    after 200 -> ok
+    end.
+
+unusable_claim_index() ->
+    receive
+        {log, warning, #{msg := ~"shigoto_claim_index_unusable"} = Report} -> Report
+    after 2000 -> ct:fail(no_unusable_claim_index_warning)
+    end.
+
+%% Without its comment a schema is current with all of the newest versions in
+%% place. Before PostgreSQL 18 that is version 7's column. From 18 on it is
+%% the index as well: a schema that lacks it is migrated, which also records
+%% the version.
+test_schema_without_a_version_is_current_with_what_its_server_gets(_Config) ->
+    ok = as_version_7(),
+    #{} = shigoto_db:query(?POOL, ~"COMMENT ON TABLE shigoto_jobs IS NULL", []),
+    try
+        ok = shigoto_migration:up(?POOL),
+        case skips_ahead() of
+            true ->
+                ?assertMatch({_, true}, claim_order_index()),
+                ?assertEqual(~"shigoto 8", schema_comment());
+            false ->
+                ?assertEqual(missing, claim_order_index()),
+                ?assertEqual(null, schema_comment())
+        end
+    after
+        ok = as_migrated()
+    end.
+
 index_exists(Name) ->
     #{rows := [#{found := Found}]} = shigoto_db:query(
         ?POOL, ~"SELECT to_regclass($1) IS NOT NULL AS found", [Name]
@@ -429,7 +644,7 @@ test_newer_schema_is_left_alone(_Config) ->
         )
     end,
     ok = shigoto_migration:up(?POOL),
-    ?assertEqual(~"shigoto 7", schema_comment()).
+    ?assertEqual(~"shigoto 8", schema_comment()).
 
 test_huge_schema_comment_is_not_a_version(_Config) ->
     #{} = shigoto_db:query(
@@ -438,7 +653,7 @@ test_huge_schema_comment_is_not_a_version(_Config) ->
         []
     ),
     ?assertEqual(ok, shigoto_migration:up(?POOL)),
-    ?assertEqual(~"shigoto 7", schema_comment()).
+    ?assertEqual(~"shigoto 8", schema_comment()).
 
 %% A migration that cannot take its table locks at once gives up at once,
 %% rather than queueing an ACCESS EXCLUSIVE request that claims wait behind.
@@ -474,7 +689,7 @@ test_migration_succeeds_under_steady_writes(_Config) ->
         [unlink(Writer) || Writer <- Writers],
         timer:sleep(300)
     end,
-    ?assertEqual(~"shigoto 7", schema_comment()).
+    ?assertEqual(~"shigoto 8", schema_comment()).
 
 write_until(Stop) ->
     case atomics:get(Stop, 1) of
@@ -493,10 +708,10 @@ write_until(Stop) ->
     end.
 
 test_comment_with_a_trailing_newline_is_not_a_version(_Config) ->
-    #{} = shigoto_db:query(?POOL, ~"COMMENT ON TABLE shigoto_jobs IS E'shigoto 7\\n'", []),
-    ?assertEqual(<<"shigoto 7\n">>, schema_comment()),
+    #{} = shigoto_db:query(?POOL, ~"COMMENT ON TABLE shigoto_jobs IS E'shigoto 8\\n'", []),
+    ?assertEqual(~"shigoto 8\n", schema_comment()),
     ?assertEqual(ok, shigoto_migration:up(?POOL)),
-    ?assertEqual(~"shigoto 7", schema_comment()).
+    ?assertEqual(~"shigoto 8", schema_comment()).
 
 schema_comment() ->
     #{rows := [#{version := Version}]} =

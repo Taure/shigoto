@@ -13,7 +13,12 @@ Migrations are idempotent and safe to run multiple times.
 -define(LOCK_ID, 839274630).
 %% The newest vN_statements/0. A CT case fails when a version is added without
 %% raising this.
--define(SCHEMA_VERSION, 7).
+-define(SCHEMA_VERSION, 8).
+-define(CLAIM_ORDER_INDEX, ~"shigoto_jobs_claim_order_idx").
+%% The first `server_version_num` that is given version 8's index: PostgreSQL
+%% 18 skips the jobs in it that are not due yet, an older server reads past
+%% every one of them.
+-define(SKIPS_FROM, 180000).
 %% The indexes version 7 builds, which an operator may have built first.
 -define(BUILT_INDEXES, [
     ~"shigoto_jobs_claimable_idx", ~"shigoto_jobs_waiting_on_idx", ~"shigoto_batches_active_idx"
@@ -28,17 +33,70 @@ the same time migrate one after the other rather than racing on
 `shigoto_config:advisory_lock_timeout/0` (`{error, lock_timeout}` after that,
 which the boot and `m:shigoto_migrator` retry), since any session in the
 database can hold it. The last statement records the schema version as
-the comment on `shigoto_jobs` (`shigoto 7`), replacing any comment set there.
+the comment on `shigoto_jobs` (`shigoto 8`), replacing any comment set there.
 A schema that already records this version or a newer one (written by a newer
-shigoto during a rolling deploy) is left alone: no DDL runs and no table lock is
-taken, so a running system is not blocked. A comment that is not `shigoto <N>`
+shigoto during a rolling deploy; before PostgreSQL 18, version 7 or a newer
+one) is left alone, from PostgreSQL 18 on only with a relation named
+`shigoto_jobs_claim_order_idx` in it: no DDL runs and no table lock is taken,
+so a running system is not blocked. A comment that is not `shigoto <N>`
 (with `N` a positive number of at most 9 digits) counts as no version, and is
-overwritten. A schema with no comment at all that already has the newest
-version's column (`on_dependency_failure`) is also current: `up/1` logs `shigoto_schema_unstamped` once and
-answers `ok` without DDL, so a role that may only read and write rows can run
-it. Run `up/1` once as the table owner to record the version. A schema migrated
-by shigoto 1.9.x has no comment and not that column, so it is migrated like any
-older one, which takes the table owner.
+overwritten. A schema with no comment at all that already has what the newest
+versions add (the `on_dependency_failure` column and, on PostgreSQL 18 or later,
+a valid `shigoto_jobs_claim_order_idx`) is also current: `up/1` logs
+`shigoto_schema_unstamped` once and answers `ok` without DDL, so a role that may
+only read and write rows can run it. Run `up/1` once as the table owner to
+record the version. A schema with no comment that lacks one of them is migrated
+like any older one, which takes the table owner; one migrated by shigoto 1.9.x
+is such a schema.
+
+Version 8 adds one partial index, on PostgreSQL 18 and later only, in the order
+`shigoto_repo:claim_jobs/3` takes jobs and over the jobs it can take:
+
+```sql
+CREATE INDEX shigoto_jobs_claim_order_idx
+  ON shigoto_jobs (queue, priority DESC, scheduled_at, id)
+  WHERE state IN ('available', 'retryable') AND depends_on = '{}'
+```
+
+A claim then reads the first due jobs of its queue from the index. Without it
+every claim reads and sorts all the due jobs of the queue, which is what takes
+time with many thousands of them waiting: about 50 ms a claim with 100 000 due
+jobs, under 1 ms with the index. It is built like the indexes of version 7
+below, with `shigoto_jobs` locked for one read of the whole table, and can be
+built first in the same way:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS shigoto_jobs_claim_order_idx
+  ON shigoto_jobs (queue, priority DESC, scheduled_at, id)
+  WHERE state IN ('available', 'retryable') AND depends_on = '{}';
+```
+
+Run it as the owner of the tables, in a session whose `search_path` is the
+application's (`SHOW search_path` as the application's role), so that it lands
+on the application's `shigoto_jobs`.
+
+Nothing but the index changes, so nodes on version 7 keep working against a
+version 8 schema and claim through the index as well. For the same reason an
+index of that name that claims cannot use (a concurrent build that failed, or
+a relation of that name that is not an index on `shigoto_jobs`) does not stop
+the migration: it logs `shigoto_claim_index_unusable` with what the relation
+is and who owns it, and records the version. A failed build may still be
+written to on every insert: drop it and build it again.
+
+Before PostgreSQL 18 the migration does not build the index, and a schema at
+version 7 is current there: nothing runs and nothing is locked. The index has a
+cost on those servers. Jobs that are not due yet are in it too, and a claim that
+finds fewer due jobs than it asks for, which is every claim of a queue that
+keeps up, reads past each of them: about 6 ms for every 100 000, against 0.2 ms
+without the index. PostgreSQL 18 skips them. An operator whose queues fall far
+behind and hold few jobs for later can still build it with the statement above:
+the migration leaves it in place and claims use it.
+
+On PostgreSQL 18 a schema without the index is not current, whatever version
+it records, so the first boot after a database moves to 18 builds it, with
+`shigoto_jobs` locked. Build it with the `CREATE INDEX CONCURRENTLY` statement
+above before that boot to avoid the lock. A node whose role does not own the
+tables has its queues held back until the index is there.
 
 Version 7 adds three partial indexes, drops the claim index the first of them
 replaces, and adds the nullable `shigoto_jobs.on_dependency_failure` column.
@@ -98,6 +156,11 @@ open batch) keeps a table past the bound, the migration rolls back and answers
 `{error, lock_timeout}`: retry it, or run migrations from one node at a quiet
 moment. The boot retries and `m:shigoto_migrator` retry it for you.
 
+A role that does not own `shigoto_jobs` cannot change the schema. `up/1`
+answers `{error, not_owner}` for it before it takes any lock: anyone with
+`UPDATE` on a table gets its lock, and the wait for it would hold every claim
+and insert back while it lasted, on every retry.
+
 Stops at the first statement that fails, rolls back, and answers
 `{error, Reason}` (a server error cut down by `shigoto_db:reduced/1`). A
 database that does not exist yet, or a role that may not create tables, is an
@@ -129,6 +192,7 @@ locked(Pool) ->
                 true ->
                     ok;
                 false ->
+                    owned(Pool),
                     lock_tables(Pool),
                     built_or_missing(Pool),
                     answered(
@@ -136,9 +200,10 @@ locked(Pool) ->
                             Pool,
                             v1_statements() ++ v2_statements() ++ v3_statements() ++
                                 v4_statements() ++ v5_statements() ++ v6_statements() ++
-                                v7_statements() ++ [version_statement()]
+                                v7_statements() ++ v8_statements() ++ [version_statement()]
                         )
-                    )
+                    ),
+                    claim_index_checked(Pool)
             end,
             announced_on(Pool, Channel)
         end)
@@ -164,13 +229,20 @@ version_statement() ->
 current(Pool) ->
     SQL =
         ~"""
-        SELECT obj_description(c.oid, 'pg_class') AS version
+        SELECT obj_description(c.oid, 'pg_class') AS version,
+               current_setting('server_version_num')::int AS server,
+               EXISTS (
+                   SELECT 1 FROM pg_class i
+                   WHERE i.relname = $1 AND i.relnamespace = n.oid
+               ) AS indexed
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.relname = 'shigoto_jobs' AND n.nspname = current_schema()
         """,
-    case shigoto_db:query(Pool, SQL, []) of
-        #{rows := [#{version := Version}]} when is_binary(Version) ->
-            recorded(Version) >= ?SCHEMA_VERSION;
+    case shigoto_db:query(Pool, SQL, [?CLAIM_ORDER_INDEX]) of
+        #{rows := [#{version := Version, server := Server, indexed := Indexed}]} when
+            is_binary(Version), is_integer(Server), is_boolean(Indexed)
+        ->
+            recorded(Version) >= needed(Server) andalso (Indexed orelse Server < ?SKIPS_FROM);
         #{rows := [#{version := _Null}]} ->
             unstamped(Pool);
         #{rows := []} ->
@@ -179,21 +251,49 @@ current(Pool) ->
             throw({?MODULE, Reason})
     end.
 
+%% From PostgreSQL 18 on a schema without the claim order index is not
+%% current, whatever version it records: one that recorded its version on an
+%% older server, which built no index, is given it at the first migration on
+%% 18. Any relation of that name counts, so one that took the name is
+%% reported once by that migration and not migrated again at every boot.
+%% This outlives needed/1's first clause.
+%%
+%% Version 8 is nothing on a server before PostgreSQL 18, so version 7 is
+%% current there and a node whose role may only read and write rows starts
+%% without anyone having migrated. Only while 8 is the newest: with a version
+%% 9 the clause answers nothing, so that version runs on every server.
+-spec needed(integer()) -> pos_integer().
+needed(Server) when Server < ?SKIPS_FROM, ?SCHEMA_VERSION =:= 8 -> 7;
+needed(_Server) -> ?SCHEMA_VERSION.
+
 %% A schema whose version comment was removed has none. When it already has
-%% the newest version's column it is current: a DML-only role could not record
-%% the version anyway, and would otherwise never get past boot. The column is
-%% the marker, not the index, since the index may have been built by hand
-%% ahead of the migration.
+%% what the newest versions add it is current: a DML-only role could not record
+%% the version anyway, and would otherwise never get past boot. Version 7 is
+%% known by its column, not by its indexes, which may have been built by hand
+%% ahead of the migration. Version 8 is only an index, so with the column in
+%% place that index, valid, is all of it, and before PostgreSQL 18 nothing is.
 unstamped(Pool) ->
     SQL =
         ~"""
-        SELECT count(*) AS found
-        FROM information_schema.columns
-        WHERE table_schema = current_schema() AND table_name = 'shigoto_jobs'
-        AND column_name = 'on_dependency_failure'
+        SELECT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name = 'shigoto_jobs'
+            AND column_name = 'on_dependency_failure'
+        ) AND (
+            current_setting('server_version_num')::int < $2::int
+            OR EXISTS (
+                SELECT 1
+                FROM pg_index i
+                JOIN pg_class c ON c.oid = i.indexrelid
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                JOIN pg_class t ON t.oid = i.indrelid
+                WHERE n.nspname = current_schema() AND c.relname = $1 AND i.indisvalid
+                AND t.relname = 'shigoto_jobs' AND t.relnamespace = n.oid
+            )
+        ) AS found
         """,
-    case shigoto_db:query(Pool, SQL, []) of
-        #{rows := [#{found := 1}]} ->
+    case shigoto_db:query(Pool, SQL, [?CLAIM_ORDER_INDEX, ?SKIPS_FROM]) of
+        #{rows := [#{found := true}]} ->
             warn_unstamped_once(Pool),
             true;
         #{rows := [#{found := _}]} ->
@@ -224,6 +324,24 @@ recorded(<<"shigoto ", Number/binary>>) ->
     end;
 recorded(_Comment) ->
     0.
+
+%% Only the owner of the tables can change them. Anyone with UPDATE on a table
+%% gets its ACCESS EXCLUSIVE lock, though, and would hold every claim and
+%% insert behind the wait for it before the first statement refused them. So a
+%% role that is not the owner is turned away first, without a lock. A fresh
+%% database has no table to own yet; there the first CREATE answers for it.
+owned(Pool) ->
+    SQL =
+        ~"""
+        SELECT pg_has_role(current_user, c.relowner, 'USAGE') AS owner
+        FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE c.relname = 'shigoto_jobs' AND n.nspname = current_schema()
+        """,
+    case shigoto_db:query(Pool, SQL, []) of
+        #{rows := [#{owner := false}]} -> throw({?MODULE, not_owner});
+        #{rows := _OwnerOrNoTable} -> ok;
+        {error, Reason} -> throw({?MODULE, Reason})
+    end.
 
 %% Take every table lock the DDL needs in one statement, so the first ALTER
 %% never holds shigoto_jobs while a later one waits on another table with every
@@ -277,6 +395,40 @@ built_or_missing(Pool) ->
                     ~"DROP INDEX CONCURRENTLY each one, build it again with CREATE INDEX CONCURRENTLY, then run the migration"
             }),
             throw({?MODULE, {invalid_index, Invalid}});
+        {error, Reason} ->
+            throw({?MODULE, Reason})
+    end.
+
+%% Version 8 drops nothing, so an index of that name that claims cannot use
+%% costs speed, not correctness: it is reported, not refused. It may be a
+%% failed concurrent build, or another relation that took the name, which
+%% `CREATE INDEX IF NOT EXISTS` takes for the index. Before PostgreSQL 18 the
+%% index is not built, and its absence is nothing to report.
+claim_index_checked(Pool) ->
+    SQL =
+        ~"""
+        SELECT c.relkind::text AS kind, pg_get_userbyid(c.relowner) AS owner,
+               COALESCE(i.indisvalid AND t.relname = 'shigoto_jobs' AND t.relnamespace = n.oid, false)
+                 AS usable
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        LEFT JOIN pg_index i ON i.indexrelid = c.oid
+        LEFT JOIN pg_class t ON t.oid = i.indrelid
+        WHERE n.nspname = current_schema() AND c.relname = $1
+        """,
+    case shigoto_db:query(Pool, SQL, [?CLAIM_ORDER_INDEX]) of
+        #{rows := [#{usable := false, kind := Kind, owner := Owner}]} ->
+            ?LOG_WARNING(#{
+                msg => ~"shigoto_claim_index_unusable",
+                pool => Pool,
+                name => ?CLAIM_ORDER_INDEX,
+                kind => Kind,
+                owner => Owner,
+                action =>
+                    ~"drop it (its owner can), then build the index with CREATE INDEX CONCURRENTLY; claims run without it until then"
+            });
+        #{rows := _UsableOrMissing} ->
+            ok;
         {error, Reason} ->
             throw({?MODULE, Reason})
     end.
@@ -529,4 +681,25 @@ v7_statements() ->
         ON shigoto_batches (id)
         WHERE state = 'active'
         """
+    ].
+
+v8_statements() ->
+    [
+        %% In the order claim_jobs/3 takes jobs, over the jobs it can take, so a
+        %% claim reads the first due jobs of its queue and sorts nothing.
+        %% `depends_on = '{}'` is in the predicate because a claim could
+        %% otherwise only tell a waiting job apart by reading its row.
+        %% Not before PostgreSQL 18: jobs not yet due are in the index as well,
+        %% and only a skip scan gets a claim past them without reading each.
+        iolist_to_binary([
+            ~"DO $$ BEGIN IF current_setting('server_version_num')::int >= ",
+            integer_to_binary(?SKIPS_FROM),
+            ~"""
+             THEN
+              CREATE INDEX IF NOT EXISTS shigoto_jobs_claim_order_idx
+              ON shigoto_jobs (queue, priority DESC, scheduled_at, id)
+              WHERE state IN ('available', 'retryable') AND depends_on = '{}';
+            END IF; END $$
+            """
+        ])
     ].

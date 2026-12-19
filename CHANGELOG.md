@@ -14,10 +14,28 @@ the pull request. CI fails a pull request whose file differs.
 
 ### Bug Fixes
 
-- Answer claimed jobs in the order they are claimed
-- Take a round of the fair claim by priority
-- Keep a round of the fair claim in id order
-- Answer fanout jobs of one priority and time by id
+- Take no lock for a role that does not own the tables
+- Give a schema moved to PostgreSQL 18 the claim order index
+
+### Features
+
+- Claim through an index in claim order
+- Build the claim order index on PostgreSQL 18 and later only
+
+### Refactoring
+
+- End the version 7 rule with version 8
+
+### Testing
+
+- Claims from a queue of 100 000 jobs
+- Claims from an idle queue of scheduled jobs
+
+## [2.0.4] - 2026-12-18
+
+### Bug Fixes
+
+- Answer claimed jobs in the order they are claimed (#77)
 
 ## [2.0.3] - 2026-12-18
 

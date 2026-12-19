@@ -46,6 +46,7 @@
     test_claim_answers_in_claim_order/1,
     test_claim_answers_earlier_jobs_first/1,
     test_claim_takes_equal_jobs_oldest_first/1,
+    test_claim_reads_the_claim_order_index/1,
     test_fair_claim_answers_in_claim_order/1,
     test_fair_claim_takes_equal_jobs_oldest_first/1,
     test_fair_claim_takes_a_round_by_id/1,
@@ -100,6 +101,7 @@ all() ->
         test_claim_answers_in_claim_order,
         test_claim_answers_earlier_jobs_first,
         test_claim_takes_equal_jobs_oldest_first,
+        test_claim_reads_the_claim_order_index,
         test_fair_claim_answers_in_claim_order,
         test_fair_claim_takes_equal_jobs_oldest_first,
         test_fair_claim_takes_a_round_by_id,
@@ -589,6 +591,63 @@ test_claim_takes_equal_jobs_oldest_first(_Config) ->
     {ok, Together} = shigoto_repo:claim_jobs(?POOL, ~"default", 2),
     {ok, Last} = shigoto_repo:claim_jobs(?POOL, ~"default", 2),
     ?assertEqual(Ids, [Id || #{id := Id} <- Together ++ Last]).
+
+%% The index is built from PostgreSQL 18 on, and by hand before that, so the
+%% statement has to fit it on every server: built here where the migration
+%% left it out. PostgreSQL scans and sorts the few rows of a test, so it is
+%% told not to where an index can do the work. What is left to check is that
+%% one can: the locking select reads the claim order index and hands its rows
+%% to the lock as they come, with no sort in between.
+test_claim_reads_the_claim_order_index(_Config) ->
+    #{rows := [#{built := Built}]} = shigoto_db:query(
+        ?POOL, ~"SELECT to_regclass('shigoto_jobs_claim_order_idx') IS NOT NULL AS built", []
+    ),
+    #{} = shigoto_db:query(
+        ?POOL,
+        ~"""
+        CREATE INDEX IF NOT EXISTS shigoto_jobs_claim_order_idx
+        ON shigoto_jobs (queue, priority DESC, scheduled_at, id)
+        WHERE state IN ('available', 'retryable') AND depends_on = '{}'
+        """,
+        []
+    ),
+    try
+        _ = [queued(#{priority => Priority}) || Priority <- [0, 5, 10]],
+        ?assertNotEqual(
+            nomatch,
+            binary:match(
+                read_under_the_lock(claim_plan()),
+                ~"Index Scan using shigoto_jobs_claim_order_idx"
+            )
+        )
+    after
+        case Built of
+            true -> ok;
+            false -> #{} = shigoto_db:query(?POOL, ~"DROP INDEX shigoto_jobs_claim_order_idx", [])
+        end
+    end.
+
+claim_plan() ->
+    shigoto_db:transaction(?POOL, fun() ->
+        _ = [
+            #{} = shigoto_db:query(?POOL, Setting, [])
+         || Setting <- [
+                ~"SET LOCAL enable_seqscan = off",
+                ~"SET LOCAL enable_bitmapscan = off",
+                ~"SET LOCAL enable_sort = off"
+            ]
+        ],
+        #{rows := Rows} = shigoto_db:query(
+            ?POOL, [~"EXPLAIN (COSTS OFF) ", shigoto_repo:claim_statement()], [~"default", 10]
+        ),
+        [Line || #{} = Row <- Rows, Line <- maps:values(Row), is_binary(Line)]
+    end).
+
+read_under_the_lock([Line, Read | Rest]) ->
+    case binary:match(Line, ~"LockRows") of
+        nomatch -> read_under_the_lock([Read | Rest]);
+        _Found -> Read
+    end.
 
 test_fair_claim_answers_in_claim_order(_Config) ->
     First = queued(#{partition_key => ~"a"}),
