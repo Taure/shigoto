@@ -37,7 +37,7 @@ event (with metadata) and every shigoto telemetry event the case produced.
     an_instance_that_became_nonsense_is_not_used/1,
     a_v1_frame_is_refused_once_only_v2_is_read/1,
     v1_is_still_written_and_read_when_set/1,
-    v1_is_written_unless_v2_is_set/1,
+    v2_is_written_unless_v1_is_set/1,
     v1_leaves_results_and_callback_args_as_1_10_reads_them/1,
     no_failure_stores_or_emits_the_args/1,
     random_args_and_failures_never_leak/1,
@@ -127,7 +127,7 @@ cases() ->
         an_instance_that_became_nonsense_is_not_used,
         a_v1_frame_is_refused_once_only_v2_is_read,
         v1_is_still_written_and_read_when_set,
-        v1_is_written_unless_v2_is_set,
+        v2_is_written_unless_v1_is_set,
         v1_leaves_results_and_callback_args_as_1_10_reads_them,
         no_failure_stores_or_emits_the_args,
         random_args_and_failures_never_leak,
@@ -190,7 +190,7 @@ v2_only() ->
         batch_callback_args_are_encrypted,
         a_v1_frame_is_refused_once_only_v2_is_read,
         v1_is_still_written_and_read_when_set,
-        v1_is_written_unless_v2_is_set,
+        v2_is_written_unless_v1_is_set,
         reencrypt_moves_every_value_to_v2
     ].
 
@@ -502,7 +502,7 @@ opened_by_1_10(Key, <<IV:12/binary, Tag:16/binary, Cipher/binary>>) ->
 
 %% The default is what 1.10 can read. A node that does not say `v2` writes
 %% nothing a 1.10 node beside it, or one rolled back to, would fail on.
-v1_is_written_unless_v2_is_set(_Config) ->
+v2_is_written_unless_v1_is_set(_Config) ->
     Insert = fun() ->
         {ok, #{args := Args}} = shigoto:insert(#{
             worker => shigoto_canary_other_worker, args => #{~"n" => 1}, queue => ~"parked"
@@ -511,18 +511,23 @@ v1_is_written_unless_v2_is_set(_Config) ->
     end,
     ok = application:stop(shigoto),
     application:unset_env(shigoto, encryption_write_format),
+    {ok, _} = application:ensure_all_started(shigoto),
+    ?assertMatch(<<"\"enc:v2:", _/binary>>, Insert()),
+    ok = application:stop(shigoto),
+    application:set_env(shigoto, encryption_write_format, v1),
     _ = shigoto_event_probe:captured(),
     {ok, _} = application:ensure_all_started(shigoto),
     <<"\"enc:", Rest/binary>> = Stored = Insert(),
     ?assertNotMatch(<<"\"enc:v2:", _/binary>>, Stored),
     Encoded = binary:part(Rest, 0, byte_size(Rest) - 1),
     ?assertEqual(#{~"n" => 1}, opened_by_1_10(key(1), base64:decode(Encoded))),
-    %% Not a setting to be warned about: it is the default.
     ?assertEqual([], boot_warnings(~"shigoto_encryption_write_format_v1")),
     ok = application:stop(shigoto),
+    application:set_env(shigoto, encryption_read_formats, [v1]),
     application:set_env(shigoto, encryption_write_format, v2),
+    ?assertMatch({error, _}, application:ensure_all_started(shigoto)),
+    application:set_env(shigoto, encryption_read_formats, [v1, v2]),
     {ok, _} = application:ensure_all_started(shigoto),
-    ?assertMatch(<<"\"enc:v2:", _/binary>>, Insert()),
     %% Both are read whichever is written.
     ?assertEqual(
         {ok, ~"{\"n\":1}"}, shigoto_crypto:open(Stored, {args, ~"shigoto_canary_other_worker"})

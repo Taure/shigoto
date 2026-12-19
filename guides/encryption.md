@@ -26,7 +26,7 @@ repository. The application does not start with a key of another size.
 
 ## What is encrypted
 
-| Column | `encryption_write_format` `v2` | `v1` (default) |
+| Column | `encryption_write_format` `v2` (default) | `v1` |
 |---|---|---|
 | job `args` | encrypted, bound to the worker | encrypted |
 | job `meta` | encrypted, bound to the worker | encrypted |
@@ -38,18 +38,19 @@ repository. The application does not start with a key of another size.
 | `errors` | plaintext, values removed (see [Security](security.md#what-is-recorded-about-a-failure)) | the same |
 | `worker`, `queue`, `tags`, `partition_key`, `state`, timestamps, cron `name` and `schedule` | plaintext | plaintext |
 
-`v1` is written unless `{encryption_write_format, v2}` is set. `v1` is the
-frame releases up to 1.10 write, and covers what they covered, so a node on
-1.10 can run whatever this release writes by default. `v2` is planned to become
-the default in a later release.
+`v2` is written unless `{encryption_write_format, v1}` is set, from 3.0. It
+was `v1` up to 2.1. `v1` is the frame releases up to 1.10 write, and covers
+what they covered. Every release from 1.11 reads both. The format written
+must be one `encryption_read_formats` reads, or the application does not
+start.
 
-> #### Set `v2` only when no node can be on 1.10 again {: .warning}
+> #### Write `v1` while a node can be on 1.10 {: .warning}
 >
 > Releases up to 1.10 cannot read a `v2` frame. A 1.10 node that claims a job
 > written as `v2` (a node not yet upgraded, or one rolled back) hands the stored
 > string to `perform/1` in place of the args. The attempt fails, and a job that
-> only such nodes claim runs out of attempts and is discarded. Upgrade every
-> node first, be sure you will not roll back, then set `v2`.
+> only such nodes claim runs out of attempts and is discarded. While such a
+> node can claim jobs, set `{encryption_write_format, v1}`.
 
 ## How it works
 
@@ -70,14 +71,17 @@ Insert functions answer the row as stored: `args` in the map returned by
 
 ## Upgrading encryption
 
-From a release that writes v1 (1.10 and earlier), with a key configured:
+From a release that writes v1 (2.1 and earlier with the default), with a key
+configured:
 
-1. Deploy this release to every node, in any order and with no encryption
-   setting. It writes v1, as 1.10 does, and reads v1 and v2. While both
-   releases run, and after a rollback, every node can run every job.
-2. Once every node runs this release and you will not go back to 1.10, set
-   `{encryption_write_format, v2}` on every node. New values are written as
-   v2; nodes that have not got the setting yet still read them.
+1. From 1.11 to 2.1: deploy 3.0 to every node, in any order. It writes v2,
+   which those releases read, so while both run, and after a rollback, every
+   node can run every job. Skip to step 3.
+2. From 1.10 or earlier: set `{encryption_write_format, v1}` and deploy 3.0
+   to every node. It writes v1, as 1.10 does, and reads v1 and v2. Once every
+   node runs 3.0 and you will not go back to 1.10, remove the setting on every
+   node. New values are written as v2; nodes that still have the setting read
+   them.
 3. Run `shigoto:reencrypt()` once. It rewrites stored jobs, archived jobs and
    batches as v2, encrypts what was plaintext, moves every `unique_key` to
    the HMAC under the current key, and writes into the `meta` of every waiting
@@ -90,7 +94,7 @@ After step 4 a v1 frame, or a plaintext row inserted by hand, is refused
 instead of run, and a job is handed a result only when its sealed `meta` names
 the job that produced it.
 
-What happens when step 2 is done too early: a 1.10 node that claims a job
+What happens when v2 is written too early: a 1.10 node that claims a job
 written as v2 cannot open its args. It does not fail the job itself; it passes
 the stored string to `perform/1` in place of the args map. A worker that
 matches on a map fails with `function_clause`, the attempt is counted and the
@@ -98,7 +102,7 @@ job is retried, on whichever node claims it next. A job that only 1.10 nodes
 claim runs out of attempts and is discarded. No plaintext is exposed. The same
 happens after a rollback to 1.10 with v2 jobs still waiting.
 
-Until step 2, values are as 1.10 left them: a v1 ciphertext is not bound to
+Until v2 is written, values are as 1.10 left them: a v1 ciphertext is not bound to
 its row, and results and batch callback args are not encrypted.
 
 `shigoto:reencrypt/0,1` is safe while the queue runs and can be run again at

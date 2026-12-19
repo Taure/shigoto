@@ -6,6 +6,20 @@
 12 November 2026 and is no longer tested; move to a supported server before
 or with this upgrade. Nothing in the schema changes.
 
+With an encryption key configured, 3.0 writes `v2` frames unless
+`{encryption_write_format, v1}` is set. 1.11 and later read them, so a
+rolling upgrade from 2.1, and a rollback to it, lose nothing. Two cases need a
+setting first:
+
+- A node on 1.10 or earlier can still claim jobs: set
+  `{encryption_write_format, v1}` until none can.
+- `{encryption_read_formats, [v1]}` is set: 3.0 refuses to start with it,
+  since it would write what it cannot read. Add `v2` to it, or set
+  `{encryption_write_format, v1}`.
+
+Then run `shigoto:reencrypt()` once, as
+[Upgrading encryption](encryption.md#upgrading-encryption) describes.
+
 A job's `priority` is an integer from -100 to 100. An insert with another
 value, set on the job or answered by the worker's `priority/0`, answers
 `{error, {invalid_priority, Priority}}` and inserts nothing, in the testing

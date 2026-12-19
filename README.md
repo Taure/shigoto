@@ -225,7 +225,7 @@ All optional except `perform/1`:
 | `middleware` | `[]` | Global middleware chain |
 | `encryption_key` | — | 32-byte AES-256-GCM key |
 | `encryption_keys` | `[]` | Ordered key list for rotation (newest first) |
-| `encryption_write_format` | `v1` | Frame written: `v1` (what 1.10 writes and reads) or `v2` (bound to column and worker; also covers results and batch callback args). Set `v2` only once no node runs 1.10 or can be rolled back to it |
+| `encryption_write_format` | `v2` | Frame written: `v2` (bound to column and worker; also covers results and batch callback args) or `v1` (what 1.10 writes and reads). Set `v1` only while a node on 1.10 can claim jobs. Must be one of `encryption_read_formats` |
 | `encryption_read_formats` | `[v1, v2]` | Frames that are opened |
 | `require_encrypted` | `false` | Refuse to run a job with plaintext args or meta. Needs a key: with `true` and no key the application does not start |
 | `workers` | `undefined` | Modules allowed to run as workers; `undefined` allows any module exporting `perform/1` |

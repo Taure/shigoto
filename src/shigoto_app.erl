@@ -13,7 +13,8 @@ supervision tree, so it blocks the release's boot while it does. Worst case:
 
 Before any of that it checks every setting (`shigoto_config:check/0`): an
 encryption key that is not 32 bytes or is listed twice, an unknown
-`encryption_write_format`, a malformed `instance`, a missing or malformed
+`encryption_write_format` or one `encryption_read_formats` leaves out, a
+malformed `instance`, a missing or malformed
 `workers`, an interval
 that is zero or negative, a `notifier` minato would not connect with. The
 application does not start with one of those,

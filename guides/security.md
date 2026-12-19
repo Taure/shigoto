@@ -84,12 +84,11 @@ writes it: `5`, never `05`, `+5` or ` 5`. Under any other key the waiting
 job fails with `decrypt_failed`, `shigoto:reencrypt/0,1` counts the value as
 `failed`, and the job is not put on the list.
 
-A v1 ciphertext, written by 1.10 and by this release until
-`encryption_write_format` is set to `v2`, is bound to nothing: none of the
-rows above fail for it. `v1` is the default because a 1.10 node cannot read
-`v2`. Set `v2` once every node runs this release and none will go back to
-1.10; a 1.10 node that claims a `v2` job fails it, and after `max_attempts` the
-job is discarded. See [Upgrading encryption](encryption.md#upgrading-encryption).
+A v1 ciphertext, written by 1.10, by 1.11 to 2.1 unless `v2` was set, and by
+this release when `encryption_write_format` is `v1`, is bound to nothing: none
+of the rows above fail for it. `v2` is the default from 3.0. Set `v1` only
+while a 1.10 node can claim jobs: such a node fails a `v2` job, and after
+`max_attempts` the job is discarded. See [Upgrading encryption](encryption.md#upgrading-encryption).
 
 A value that does not open never reaches a worker. The job fails with one of
 `decrypt_failed`, `format_refused` or `plaintext_refused`, retries like any
@@ -223,7 +222,7 @@ in the configuration and restart the node.
 | Option | Default | |
 |---|---|---|
 | `workers` | required | Modules that may run as workers, batch callbacks and cron workers. `[]` runs no job, and needs `queues` and `fanout_queues` to be `[]` as well |
-| `encryption_write_format` | `v1` | `v1` is what 1.10 writes and reads. `v2` binds ciphertexts and also encrypts results and batch callback args, and 1.10 cannot read it: set it once every node runs this release and none will be rolled back, or the 1.10 nodes fail those jobs and in the end discard them. Planned to become the default in a later release |
+| `encryption_write_format` | `v2` | `v2` binds ciphertexts and also encrypts results and batch callback args. `v1` is what 1.10 writes and reads: set it only while a 1.10 node can claim jobs, or those nodes fail `v2` jobs and in the end discard them. Must be one of `encryption_read_formats` |
 | `encryption_read_formats` | `[v1, v2]` | Frames that are opened. Drop `v1` once `shigoto:reencrypt/0` has rewritten everything |
 | `require_encrypted` | `false` | Refuse to run a job whose args or meta are plaintext (and, in `v2`, to hand on a plaintext result). Needs a key: with `true` and no key the application does not start (`{invalid, require_encrypted, no_encryption_key}`) |
 | `instance` | `undefined` | Name of this installation, for its own locks and notification channel |
@@ -246,7 +245,7 @@ in the configuration and restart the node.
   (see [Unique jobs](encryption.md#unique-jobs)).
 - Do not remove an old key from `encryption_keys` before
   `shigoto:reencrypt/0` reports `failed => 0` and `skipped => 0`.
-- With `encryption_write_format` `v1`, the default: `result`, `deps_results`
+- With `encryption_write_format` `v1`: `result`, `deps_results`
   and batch `callback_args` are in the clear, and a ciphertext can be moved
   between rows and columns.
 - Someone who can write to the table can still delete jobs, change their
