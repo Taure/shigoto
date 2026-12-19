@@ -177,8 +177,8 @@ sealed(v2, Key, Plain, Context) ->
 %%
 %% A value that is not a frame is plaintext, and is answered as it is unless
 %% `require_encrypted` is set and covers that column: args, meta and cron
-%% args always, results and callback args when the write format is `v2`. An empty `meta` is always accepted: it is the column's
-%% default.
+%% args always, results and callback args when the write format is `v2`. An
+%% empty `meta` is always accepted: it is the column's default.
 -spec open(binary(), context()) -> {ok, binary()} | {error, failure()}.
 open(Stored, Context) when is_binary(Stored) ->
     case {frame(Stored, Context), keys()} of

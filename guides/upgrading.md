@@ -214,7 +214,9 @@ things in. Nothing here needs a change in a worker.
 ### After every node is upgraded
 
 6. With a key configured, set `{encryption_write_format, v2}` on every node,
-   once every node runs this release and you will not roll back to 1.10. See
+   once every node runs this release and you will not roll back to 1.10.
+   With `require_encrypted`, set it to `false` until step 8: under `v2` it
+   refuses the plaintext results `v1` wrote, until step 7 seals them. See
    [Encryption](encryption.md#upgrading-encryption) for what `v2` adds and why
    it must wait.
 7. Run `shigoto:reencrypt()` once. It rewrites jobs, archived jobs and batches

@@ -219,7 +219,9 @@ rescues jobs that are still running here.
   (`_shigoto_deps`, `waiting_for/2` in `shigoto_repo`), and
   `shigoto_job:opened/1` hands it no result of another job: a result is bound
   to its producer, not to its reader. A row without the list is accepted
-  until `require_encrypted` is set; `shigoto_reencrypt` writes the list.
+  until `require_encrypted` is set under write format `v2` (the format in
+  effect, so a default left in a running node counts as `v2`);
+  `shigoto_reencrypt` writes the list.
 - **Context propagation.** `shigoto_propagator` is a behaviour (`inject/0`,
   `attach/1`, `detach/1`) named by the `propagator` setting; shigoto has no
   tracing dependency. The carrier is stamped into `meta` under
