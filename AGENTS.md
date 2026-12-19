@@ -253,10 +253,11 @@ rescues jobs that are still running here.
   reason through `shigoto_error`.
 - **Encryption.** `shigoto_crypto:seal/2` and `open/2` take the context a value
   belongs to (`{args | meta | cron_args | callback_args, Worker}` or
-  `{result, JobId}`). v2 frames (`encryption_write_format` `v2`, opt-in) are
-  bound to it; v1 frames, the default write format because 1.10 reads nothing
-  else, are not. Do not make v2 the default in a release whose predecessor
-  cannot read it. A value that does not
+  `{result, JobId}`). v2 frames (`encryption_write_format` `v2`, the
+  default from 3.0, which 2.1 reads) are bound to it; v1 frames, what 1.10
+  reads, are not. A default write format must be one the previous release
+  reads, and the format written one `encryption_read_formats` reads (checked
+  at boot). A value that does not
   open is an error, never passed on. `shigoto_reencrypt` rewrites stored
   values in the current format. A `unique_key` is an HMAC with a key
   configured. The unique fields in the clear are only looked for, which sends
