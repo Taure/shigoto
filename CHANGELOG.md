@@ -17,6 +17,10 @@ the pull request. CI fails a pull request whose file differs.
 - Claim through an index in claim order
 - Build the claim order index on PostgreSQL 18 and later only
 
+### Refactoring
+
+- End the version 7 rule with version 8
+
 ### Testing
 
 - Claims from a queue of 100 000 jobs
