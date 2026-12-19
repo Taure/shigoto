@@ -318,10 +318,11 @@ can still claim jobs, and remove it once none can. A 1.10 node cannot open a
 `v2` frame: it hands the stored string to `perform/1`, the attempt fails, and
 after `max_attempts` the job is discarded.
 
-The format written must be one `encryption_read_formats` reads, and it must
-be set, not left to the default, when `encryption_read_formats` leaves `v1`
-out: a node rolled back to 2.1, which writes `v1` by default, would write what
-it refuses. Otherwise the application does not start. See the
+The format written must be one `encryption_read_formats` reads. It must be
+set, not left to the default, when `encryption_read_formats` leaves `v1` out,
+since a node rolled back to 2.1, which writes `v1` by default, would write what
+it refuses, and when `require_encrypted` is set, since what that refuses
+follows it. Otherwise the application does not start. See the
 [Encryption](encryption.md#upgrading-encryption) guide for the steps.
 """.
 -spec encryption_write_format() -> v1 | v2.
@@ -357,10 +358,9 @@ encryption_read_formats() ->
 
 -doc """
 Whether a plaintext value fails the job instead of being run: args, meta and
-cron args, and results and batch callback args when `encryption_write_format`
-is set to `v2`, not only defaulted to it. Default: `false`. It needs a key:
-with `true` and no `encryption_key` or `encryption_keys` the application does
-not start.
+cron args, and with `encryption_write_format` `v2` results and batch callback
+args. Default: `false`. It needs a key and a stated `encryption_write_format`:
+with `true` and either missing the application does not start.
 
 The boot accepts `true` and `false` only. Changed while the application runs,
 only `false` turns it off: any other value is read as `true`.
@@ -539,6 +539,9 @@ check() ->
                 encryption_read_formats(), setting(encryption_write_format, undefined)
             )
         ),
+        ok = checked(
+            required_format_stated(require_encrypted(), setting(encryption_write_format, undefined))
+        ),
         ok = checked(workers_checked(setting(workers, undefined))),
         ok = checked(runs_what_it_claims(workers(), queues() ++ fanout_queues())),
         _ = instance(),
@@ -605,6 +608,14 @@ stated_without_v1(Formats, undefined) ->
         false -> {error, {invalid, encryption_write_format, {unset, encryption_read_formats}}}
     end;
 stated_without_v1(_Formats, _Stated) ->
+    ok.
+
+%% What `require_encrypted` refuses follows the stated format, so it needs one:
+%% a default that changed under it would leave results open, or refuse what 2.1
+%% wrote in the clear.
+required_format_stated(true, undefined) ->
+    {error, {invalid, encryption_write_format, {unset, require_encrypted}}};
+required_format_stated(_Required, _Stated) ->
     ok.
 
 %% A node that writes a frame it does not read fails every job it inserts.
