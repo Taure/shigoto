@@ -46,6 +46,7 @@ event (with metadata) and every shigoto telemetry event the case produced.
     a_result_is_encrypted_and_reaches_the_dependent/1,
     a_result_moved_to_another_job_is_not_decrypted/1,
     a_result_copied_under_its_own_id_reaches_no_other_job/1,
+    reencrypt_keeps_a_v2_meta_v2_under_v1/1,
     a_result_a_job_did_not_wait_for_is_not_handed_to_it/1,
     a_waiting_job_from_before_the_upgrade_gets_its_results/1,
     reencrypt_names_what_a_waiting_job_may_read/1,
@@ -109,7 +110,7 @@ all() ->
 
 %% Every case runs with `encryption_write_format` `v2`. The ones that do not
 %% assert what only `v2` gives (binding to column and worker, encrypted results
-%% and callback args) run again with `v1`, the default.
+%% and callback args) run again with `v1`.
 groups() ->
     [{v2, [], cases() -- v1_only()}, {v1, [], cases() -- v2_only()}].
 
@@ -136,6 +137,7 @@ cases() ->
         a_result_is_encrypted_and_reaches_the_dependent,
         a_result_moved_to_another_job_is_not_decrypted,
         a_result_copied_under_its_own_id_reaches_no_other_job,
+        reencrypt_keeps_a_v2_meta_v2_under_v1,
         a_result_a_job_did_not_wait_for_is_not_handed_to_it,
         a_waiting_job_from_before_the_upgrade_gets_its_results,
         reencrypt_names_what_a_waiting_job_may_read,
@@ -184,6 +186,7 @@ v2_only() ->
         a_result_is_encrypted_and_reaches_the_dependent,
         a_result_moved_to_another_job_is_not_decrypted,
         a_result_copied_under_its_own_id_reaches_no_other_job,
+        reencrypt_keeps_a_v2_meta_v2_under_v1,
         a_result_a_job_did_not_wait_for_is_not_handed_to_it,
         a_waiting_job_from_before_the_upgrade_gets_its_results,
         reencrypt_names_what_a_waiting_job_may_read,
@@ -501,8 +504,24 @@ opened_by_1_10(Key, <<IV:12/binary, Tag:16/binary, Cipher/binary>>) ->
 %% Failures
 %%----------------------------------------------------------------------
 
-%% The default is what 1.10 can read. A node that does not say `v2` writes
-%% nothing a 1.10 node beside it, or one rolled back to, would fail on.
+%% Adding the dependency list does not move a v2 meta to v1, which binds
+%% nothing.
+reencrypt_keeps_a_v2_meta_v2_under_v1(_Config) ->
+    Canary = canary(),
+    Done = enqueue(~"result", Canary),
+    _ = performed(shigoto_canary_worker),
+    #{result := Result} = await(Done, ~"completed"),
+    Worker = ~"shigoto_canary_other_worker",
+    Args = shigoto_crypto:seal(~"{}", {args, Worker}),
+    Meta = shigoto_crypto:seal(~"{\"trace\":\"t1\"}", {meta, Worker}),
+    Old = insert_waiting_row(Args, Meta, #{Done => json:decode(Result)}, [parked(Canary)]),
+    application:set_env(shigoto, encryption_write_format, v1),
+    {ok, #{jobs := #{failed := 0, skipped := 0}}} = shigoto:reencrypt(),
+    ?assertMatch(<<"\"enc:v2:", _/binary>>, stored(Old, meta)),
+    {ok, #{meta := Opened}} = shigoto:get_job(Old),
+    ?assertMatch(#{~"trace" := ~"t1", ~"_shigoto_deps" := [_ | _]}, json:decode(Opened)).
+
+%% `v2` unless `v1` is asked for, and `v1` is what 1.10 reads.
 v2_is_written_unless_v1_is_set(_Config) ->
     Insert = fun() ->
         {ok, #{args := Args}} = shigoto:insert(#{
@@ -516,17 +535,18 @@ v2_is_written_unless_v1_is_set(_Config) ->
     ?assertMatch(<<"\"enc:v2:", _/binary>>, Insert()),
     ok = application:stop(shigoto),
     application:set_env(shigoto, encryption_write_format, v1),
-    _ = shigoto_event_probe:captured(),
     {ok, _} = application:ensure_all_started(shigoto),
     <<"\"enc:", Rest/binary>> = Stored = Insert(),
     ?assertNotMatch(<<"\"enc:v2:", _/binary>>, Stored),
     Encoded = binary:part(Rest, 0, byte_size(Rest) - 1),
     ?assertEqual(#{~"n" => 1}, opened_by_1_10(key(1), base64:decode(Encoded))),
-    ?assertEqual([], boot_warnings(~"shigoto_encryption_write_format_v1")),
     ok = application:stop(shigoto),
     application:set_env(shigoto, encryption_read_formats, [v1]),
     application:set_env(shigoto, encryption_write_format, v2),
-    ?assertMatch({error, _}, application:ensure_all_started(shigoto)),
+    {error, NotRead} = application:ensure_all_started(shigoto),
+    ?assertNotEqual(
+        nomatch, binary:match(iolist_to_binary(io_lib:format("~0tp", [NotRead])), ~"{not_read,v2}")
+    ),
     application:set_env(shigoto, encryption_read_formats, [v1, v2]),
     {ok, _} = application:ensure_all_started(shigoto),
     %% Both are read whichever is written.
@@ -553,14 +573,6 @@ v1_leaves_results_and_callback_args_as_1_10_reads_them(_Config) ->
     ?assertEqual(#{~"secret" => Canary}, json:decode(maps:get(result, Row))),
     {_Worker, CallbackArgs} = performed(shigoto_canary_other_worker),
     ?assertEqual(#{~"canary" => Canary}, CallbackArgs).
-
-boot_warnings(Msg) ->
-    [
-        Event
-     || {log, #{level := warning, msg := {report, #{msg := Logged}}} = Event} <-
-            shigoto_event_probe:captured(),
-        Logged =:= Msg
-    ].
 
 no_failure_stores_or_emits_the_args(_Config) ->
     [ok = fails_without_leaking(Mode, canary()) || Mode <- shigoto_canary_worker:modes()],

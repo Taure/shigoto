@@ -77,10 +77,13 @@ configured:
 1. Deploy 3.0 to every node, in any order. From 1.11 to 2.1 nothing needs to
    be set: 3.0 writes v2 and those releases read it, so while releases are
    mixed, and after a rollback, every node can run every job. From 1.10 or
-   earlier, set `{encryption_write_format, v1}` first.
+   earlier, or with `require_encrypted`, set `{encryption_write_format, v1}`
+   first.
 2. Once every node runs 3.0 and you will not go back to 1.10, set
-   `{encryption_write_format, v2}` on every node, or remove the `v1` setting.
-   New values are written as v2; nodes that still write v1 read them.
+   `{encryption_write_format, v2}` on every node. New values are written as
+   v2; nodes that still write v1 read them. With `require_encrypted`, set it
+   to `false` until step 4: under v2 it refuses the plaintext results and
+   callback args v1 wrote, until step 3 seals them.
 3. Run `shigoto:reencrypt()` once, from a 3.0 node: run on 2.1 it writes v2
    results and callback args back in the clear. It rewrites stored jobs, archived jobs and
    batches as v2, encrypts what was plaintext, moves every `unique_key` to
@@ -201,10 +204,11 @@ By default a row with plaintext args is run even though a key is configured,
 so that jobs inserted before encryption was turned on keep working. It also
 means someone who can write to the table can enqueue a job without knowing
 the key. `{require_encrypted, true}` closes that: plaintext `args` or `meta`
-fail the job with `plaintext_refused`. With `{encryption_write_format, v2}`
-set, not only defaulted, a plaintext result is not handed to a waiting job
-and plaintext batch callback args are not run either: results written in the
-clear by 2.1 are left alone until the setting says they have been resealed.
+fail the job with `plaintext_refused`. It needs `encryption_write_format` to
+be set, and what it refuses follows it: with `v2` a plaintext result is not
+handed to a waiting job, a waiting job is handed only the results its sealed
+`meta` names, and plaintext batch callback args are not run either. With `v1`
+results are written in the clear, as 1.10 wrote them, and are handed on.
 
 ## Filtering on args
 

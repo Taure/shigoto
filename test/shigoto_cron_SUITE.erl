@@ -71,7 +71,7 @@ all() ->
     ].
 
 %% The cases that store something encrypted run once with each
-%% `encryption_write_format`: `v1`, the default, and `v2`.
+%% `encryption_write_format`: `v1` and `v2`.
 groups() ->
     [{frames_v1, [], encrypting()}, {frames_v2, [], encrypting()}].
 

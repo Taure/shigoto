@@ -176,8 +176,8 @@ sealed(v2, Key, Plain, Context) ->
 %% Decrypt a stored value of the column `Context`.
 %%
 %% A value that is not a frame is plaintext, and is answered as it is unless
-%% `require_encrypted` is set and covers that column: args, meta and cron args
-%% always, results and callback args when `v2` is the stated write format. An empty `meta` is always accepted: it is the column's
+%% `require_encrypted` is set and covers that column: args, meta and cron
+%% args always, results and callback args when the stated write format is `v2`. An empty `meta` is always accepted: it is the column's
 %% default.
 -spec open(binary(), context()) -> {ok, binary()} | {error, failure()}.
 open(Stored, Context) when is_binary(Stored) ->
@@ -487,7 +487,7 @@ encrypt(Plain) when is_binary(Plain) ->
     end.
 
 -doc """
-Decrypt a v1 frame; anything else is answered as it is. Raises
+Decrypt a v1 frame; plaintext is answered as it is. Raises
 `error({shigoto_crypto, decrypt_failed})` for a frame that does not open, where
 earlier releases answered the ciphertext, and for every v2 frame, which is what
 is written by default from 3.0. Kept for callers of earlier releases; shigoto

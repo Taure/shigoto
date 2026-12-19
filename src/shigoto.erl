@@ -464,7 +464,7 @@ the second time.
 
 A v2 value is never written back as v1: with `v1` set it is only moved to
 the newest key. Run it from a 3.0 node: a 2.1 node writing v1 puts v2 results
-and callback args back in the clear.
+and callback args back in the clear and unbinds args and meta.
 
 A v1 ciphertext is bound to nothing, so this is also the moment a v1 value
 that was moved between rows gets bound to the row it was moved to. Run it once
