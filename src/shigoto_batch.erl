@@ -350,7 +350,7 @@ callback(#{callback_worker := Name, discarded_jobs := Discarded} = Batch) ->
         end,
     case shigoto_job:worker(Name) of
         {ok, Worker} ->
-            case {priority(Worker), callback_args(Batch)} of
+            case {defaults(Worker), callback_args(Batch)} of
                 {{error, _} = Invalid, _} ->
                     Invalid;
                 {{ok, Set}, {ok, Args}} when is_map(Args) ->
@@ -367,7 +367,7 @@ callback(#{callback_worker := Name, discarded_jobs := Discarded} = Batch) ->
 %% The callback job takes the worker's priority/0, which an insert refuses
 %% outside -100..100: that would roll the settling back on every pass. The
 %% value checked is the one inserted, so the worker is not asked twice.
-priority(Worker) ->
+defaults(Worker) ->
     case erlang:function_exported(Worker, priority, 0) of
         true ->
             Priority = Worker:priority(),

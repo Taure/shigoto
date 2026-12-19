@@ -134,8 +134,9 @@ handle_insert(JobParams, Mode) ->
 -doc false.
 -spec handle_insert_all([map()], inline | manual) -> {ok, [map()]} | {error, term()}.
 handle_insert_all(JobParamsList, Mode) ->
-    Checked = [shigoto_job:priority(priority(P)) || P <- JobParamsList],
-    case [Invalid || {error, _} = Invalid <- Checked] of
+    case
+        [Invalid || P <- JobParamsList, {error, _} = Invalid <- [shigoto_job:priority(priority(P))]]
+    of
         [] -> inserted_all(JobParamsList, Mode);
         [Invalid | _] -> Invalid
     end.

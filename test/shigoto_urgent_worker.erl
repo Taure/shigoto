@@ -5,4 +5,4 @@
 
 perform(_Args) -> ok.
 
-priority() -> binary_to_term(term_to_binary(101)).
+priority() -> 101.

@@ -135,6 +135,13 @@ manual_priority() ->
             #{worker => shigoto_test_worker, args => #{}, priority => -101}
         ])
     ),
+    ?assertEqual(
+        {error, {invalid_priority, 101}},
+        shigoto:insert_all([
+            #{worker => shigoto_test_worker, args => #{}},
+            #{worker => shigoto_urgent_worker, args => #{}}
+        ])
+    ),
     ?assertEqual([], shigoto_testing:all_enqueued()),
     {ok, #{priority := 5}} = shigoto:insert(#{worker => shigoto_configured_worker, args => #{}}).
 
@@ -218,3 +225,9 @@ testing_mode_requires_confirmation_test() ->
 testing_mode_disabled_by_default_test() ->
     application:unset_env(shigoto, testing),
     ?assertEqual(disabled, shigoto_config:testing_mode()).
+
+perform_job_priority_test() ->
+    ?assertEqual({ok, 7}, shigoto:perform_job(shigoto_priority_probe_worker, #{})),
+    ?assertEqual(
+        {ok, 3}, shigoto:perform_job(shigoto_priority_probe_worker, #{}, #{priority => 3})
+    ).

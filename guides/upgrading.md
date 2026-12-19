@@ -28,8 +28,9 @@ SELECT name, worker, priority FROM shigoto_cron WHERE priority NOT BETWEEN -100 
 The jobs table only holds the jobs kept by pruning, so a worker that has not
 run lately is found in the code, not there. 2.1 nodes keep inserting what
 they are given while the upgrade rolls out, so look again once the last of
-them is gone. Nothing else changes, and 2.1 and 3.0 nodes can run side by
-side.
+them is gone. In the testing modes and `perform_job/2,3`, a job that sets no
+priority now has its worker's `priority/0`, not 0. Nothing else changes, and
+2.1 and 3.0 nodes can run side by side.
 
 ## From 2.0 to 2.1
 
