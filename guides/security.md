@@ -210,8 +210,10 @@ With a key configured, `shigoto_plaintext_jobs_accepted` is logged once per
 boot while `require_encrypted` is not set.
 
 A setting changed while the application runs (`application:set_env/3`, a
-release upgrade) is not checked again, so the two that guard something are
+release upgrade) is not checked again, so the three that guard something are
 read to fail closed. `require_encrypted` is on unless it is exactly `false`.
+An `encryption_write_format` removed while the application runs is `v2` for
+`require_encrypted`, which then refuses plaintext results and callback args.
 An `instance` that is not a valid name raises
 `{shigoto_config, {invalid, instance, Value}}` wherever it is read (a lock,
 the stager, the migration, which answers it as `{error, _}`): it is never

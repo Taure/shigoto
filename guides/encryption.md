@@ -84,10 +84,11 @@ configured:
    v2; nodes that still write v1 read them. With `require_encrypted`, set it
    to `false` until step 4: under v2 it refuses the plaintext results and
    callback args v1 wrote, until step 3 seals them. Plaintext args and meta
-   are run in that window; staying on v1 keeps 2.1's protection with none.
+   are run in that window. Staying on `v1` keeps `require_encrypted` on args
+   and meta, with results in the clear.
 3. Run `shigoto:reencrypt()` once, from a 3.0 node: run on 2.1 it writes v2
-   results and callback args back in the clear. It rewrites stored jobs, archived jobs and
-   batches as v2, encrypts what was plaintext, moves every `unique_key` to
+   results and callback args back in the clear. It rewrites stored jobs,
+   archived jobs and batches as v2, encrypts what was plaintext, moves every `unique_key` to
    the HMAC under the current key, and writes into the `meta` of every waiting
    job which jobs it waits for (`_shigoto_deps`), which is what a job is
    handed results by after step 4.
@@ -95,7 +96,7 @@ configured:
    `{encryption_read_formats, [v2]}`, `{encryption_write_format, v2}` and
    `{require_encrypted, true}`. Keep the write format set: a node rolled back
    to 2.1 writes v1 unless told otherwise, and 3.0 does not start with
-   `[v2]` and no write format.
+   `[v2]`, or with `require_encrypted`, and no write format.
 
 After step 4 a v1 frame, or a plaintext row inserted by hand, is refused
 instead of run, and a job is handed a result only when its sealed `meta` names
