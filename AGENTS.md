@@ -324,14 +324,16 @@ checks that nothing happens within a time. Every wait and
 interval in `src/` comes from configuration, so a test can shorten it rather
 than sleep through it.
 
-`rebar3 ct` runs every case and skips the bench suite. `SHIGOTO_BENCH=1` runs
-the benchmarks: they print numbers and check nothing. `SHIGOTO_SHORT=1` leaves
-out the cases that only wait on a clock in shigoto (`waits_on_a_clock/1` in
-`shigoto_integration_SUITE`); the PostgreSQL jobs in CI set it, since the `ci`
-job has run them already. The weekly run and a run started by hand leave
-nothing out. A case that needs the boot to give up on a migration should have
-it refused (`refused_migration/0` in `shigoto_boot_SUITE`), not locked out: a
-lock costs five attempts some seconds apart.
+Run the suites with `rebar3 proctor ct`, which leaves out the test cases
+tagged `bench` (`{proctor, [{exclude, [bench]}]}` in `rebar.config`). Plain
+`rebar3 ct` runs them too. `rebar3 proctor ct --only bench` runs the
+benchmarks: they print numbers and check nothing. A case whose time is only a
+wait in shigoto is tagged `slow` in its info function; the PostgreSQL jobs in
+CI run `--exclude slow`, since the `ci` job has run those already. The weekly
+run and a run started by hand leave nothing out. A case that needs the boot to
+give up on a migration should have it refused (`refused_migration/0` in
+`shigoto_boot_SUITE`), not locked out: a lock costs five attempts some seconds
+apart.
 
 Most suites call `shigoto_repo` directly to move a job along. That proves the
 statements, not the system: a queue that never claims `retryable` jobs passes
