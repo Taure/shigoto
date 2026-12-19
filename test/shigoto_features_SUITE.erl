@@ -43,6 +43,7 @@
     test_dependency_policy_is_validated_on_insert/1,
     test_priority_is_validated_on_insert/1,
     test_batch_callback_with_an_invalid_priority_is_unrunnable/1,
+    test_a_result_that_cannot_be_sealed_fails_the_attempt/1,
     test_a_cascaded_job_counts_in_its_batch/1,
     test_statements_run_before_the_policy_column_exists/1,
     test_a_job_naming_no_module_can_be_discarded/1,
@@ -89,6 +90,7 @@ all() ->
         test_dependency_policy_is_validated_on_insert,
         test_priority_is_validated_on_insert,
         test_batch_callback_with_an_invalid_priority_is_unrunnable,
+        test_a_result_that_cannot_be_sealed_fails_the_attempt,
         test_a_cascaded_job_counts_in_its_batch,
         test_statements_run_before_the_policy_column_exists,
         test_a_job_naming_no_module_can_be_discarded,
@@ -1004,6 +1006,34 @@ waiting(Params) ->
         ?POOL, maps:merge(#{worker => shigoto_test_worker, args => #{}}, Params), #{}
     ),
     JobId.
+
+%% Settings changed while the node runs can leave it writing a format it does
+%% not read. The attempt fails with that reason, so the job backs off instead
+%% of waiting for the rescue to run perform/1 again.
+test_a_result_that_cannot_be_sealed_fails_the_attempt(_Config) ->
+    application:set_env(shigoto, encryption_key, crypto:strong_rand_bytes(32)),
+    application:set_env(shigoto, encryption_write_format, v1),
+    try
+        {ok, #{id := Id}} = shigoto_repo:insert_job(
+            ?POOL,
+            #{worker => shigoto_result_worker, args => #{~"action" => ~"produce", ~"value" => 1}},
+            #{}
+        ),
+        application:set_env(shigoto, encryption_write_format, v2),
+        application:set_env(shigoto, encryption_read_formats, [v1]),
+        {ok, [Claimed]} = shigoto_repo:claim_jobs(?POOL, ~"default", 1),
+        ?assertEqual(
+            {error, {format_not_read, v2}}, shigoto_executor:execute_sync(Claimed, ?POOL, 5000)
+        ),
+        #{state := State, errors := Errors, result := Result} = job(Id),
+        ?assertEqual({~"retryable", null}, {State, Result}),
+        ?assertNotEqual(nomatch, binary:match(Errors, ~"format_not_read"))
+    after
+        [
+            application:unset_env(shigoto, Key)
+         || Key <- [encryption_key, encryption_write_format, encryption_read_formats]
+        ]
+    end.
 
 job(JobId) ->
     {ok, Job} = shigoto_repo:get_job(?POOL, JobId),

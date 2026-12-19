@@ -176,8 +176,10 @@ meta_change(#{meta := Stored, depends_on := DependsOn} = Job, Worker) when
      || Id <- lists:usort(DependsOn ++ given(maps:get(deps_results, Job, null))), is_integer(Id)
     ],
     case listed(Stored, Worker, Waited) of
-        {ok, Listed} -> [{~"meta", Stored, shigoto_crypto:seal(Listed, {meta, Worker})}];
-        unchanged -> change(~"meta", Stored, {meta, Worker})
+        {ok, Listed} ->
+            [{~"meta", Stored, shigoto_crypto:sealed_as(Stored, Listed, {meta, Worker})}];
+        unchanged ->
+            change(~"meta", Stored, {meta, Worker})
     end;
 meta_change(Job, Worker) ->
     change(~"meta", maps:get(meta, Job, null), {meta, Worker}).

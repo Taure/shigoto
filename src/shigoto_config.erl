@@ -30,6 +30,7 @@ Configuration access for Shigoto. Reads from application env.
     fair_queues/0,
     encryption_keys/0,
     encryption_write_format/0,
+    stated_write_format/0,
     encryption_read_formats/0,
     require_encrypted/0,
     workers/0,
@@ -317,10 +318,10 @@ can still claim jobs, and remove it once none can. A 1.10 node cannot open a
 `v2` frame: it hands the stored string to `perform/1`, the attempt fails, and
 after `max_attempts` the job is discarded.
 
-The format written must be one `encryption_read_formats` reads, and with
-`require_encrypted` it must be set, not left to the default: what
-`require_encrypted` refuses depends on it. Otherwise the application does not
-start. See the
+The format written must be one `encryption_read_formats` reads, and it must
+be set, not left to the default, when `encryption_read_formats` leaves `v1`
+out: a node rolled back to 2.1, which writes `v1` by default, would write what
+it refuses. Otherwise the application does not start. See the
 [Encryption](encryption.md#upgrading-encryption) guide for the steps.
 """.
 -spec encryption_write_format() -> v1 | v2.
@@ -328,6 +329,18 @@ encryption_write_format() ->
     case application:get_env(shigoto, encryption_write_format, v2) of
         Format when Format =:= v1; Format =:= v2 -> Format;
         Other -> error({shigoto_config, {invalid, encryption_write_format, Other}})
+    end.
+
+-doc false.
+%% The write format as configured: `undefined` when it is left to the default.
+%% `require_encrypted` covers results and batch callback args only under a
+%% stated `v2`, as in 2.1, where `v2` could only be stated: a default that
+%% changed under it would refuse what 2.1 wrote in the clear.
+-spec stated_write_format() -> v1 | v2 | undefined.
+stated_write_format() ->
+    case setting(encryption_write_format, undefined) of
+        undefined -> undefined;
+        _Stated -> encryption_write_format()
     end.
 
 -doc """
@@ -343,9 +356,11 @@ encryption_read_formats() ->
     end.
 
 -doc """
-Whether a plaintext value in a column this installation encrypts fails the job
-instead of being run. Default: `false`. It needs a key: with `true` and no
-`encryption_key` or `encryption_keys` the application does not start.
+Whether a plaintext value fails the job instead of being run: args, meta and
+cron args, and results and batch callback args when `encryption_write_format`
+is set to `v2`, not only defaulted to it. Default: `false`. It needs a key:
+with `true` and no `encryption_key` or `encryption_keys` the application does
+not start.
 
 The boot accepts `true` and `false` only. Changed while the application runs,
 only `false` turns it off: any other value is read as `true`.
@@ -520,7 +535,9 @@ check() ->
         ok = checked(boolean_checked(require_encrypted, setting(require_encrypted, false))),
         ok = checked(required_has_a_key(require_encrypted(), shigoto_crypto:is_enabled())),
         ok = checked(
-            required_format_stated(require_encrypted(), setting(encryption_write_format, undefined))
+            stated_without_v1(
+                encryption_read_formats(), setting(encryption_write_format, undefined)
+            )
         ),
         ok = checked(workers_checked(setting(workers, undefined))),
         ok = checked(runs_what_it_claims(workers(), queues() ++ fanout_queues())),
@@ -580,12 +597,14 @@ read_formats_checked(Formats) when is_list(Formats), Formats =/= [] ->
 read_formats_checked(Formats) ->
     {error, {invalid, encryption_read_formats, Formats}}.
 
-%% What `require_encrypted` refuses depends on the write format, whose default
-%% was `v1` up to 2.1: an inherited default would start refusing the results and
-%% callback args 2.1 left in the clear.
-required_format_stated(true, undefined) ->
-    {error, {invalid, encryption_write_format, {unset, require_encrypted}}};
-required_format_stated(_Required, _Format) ->
+%% A node that reads no v1 and is rolled back to 2.1 writes v1 by default, and
+%% fails every job it inserts. A stated format is carried back with its config.
+stated_without_v1(Formats, undefined) ->
+    case lists:member(v1, Formats) of
+        true -> ok;
+        false -> {error, {invalid, encryption_write_format, {unset, encryption_read_formats}}}
+    end;
+stated_without_v1(_Formats, _Stated) ->
     ok.
 
 %% A node that writes a frame it does not read fails every job it inserts.
