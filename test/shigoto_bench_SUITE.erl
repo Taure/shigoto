@@ -26,6 +26,7 @@
     bench_claim_from_a_deep_backlog/1,
     bench_claim_past_waiting_jobs/1,
     bench_claim_past_scheduled_jobs/1,
+    bench_claim_from_an_idle_queue/1,
     bench_fair_claim_from_a_deep_backlog/1
 ]).
 
@@ -52,6 +53,7 @@ groups() ->
             bench_claim_from_a_deep_backlog,
             bench_claim_past_waiting_jobs,
             bench_claim_past_scheduled_jobs,
+            bench_claim_from_an_idle_queue,
             bench_fair_claim_from_a_deep_backlog
         ]}
     ].
@@ -281,8 +283,8 @@ bench_claim_past_waiting_jobs(Config) ->
     {Time, _} = timer:tc(fun() -> claim_and_complete_loop(N) end),
     report(Config, ~"claim_past_waiting", N, Time).
 
-%% The 100 000 are scheduled for tomorrow and outrank the 1000 that are due:
-%% what the claim order index costs before PostgreSQL 18, which skips them.
+%% The 100 000 are scheduled for tomorrow and outrank the 1000 that are due.
+%% With the claim order index a server before PostgreSQL 18 reads past them.
 bench_claim_past_scheduled_jobs(Config) ->
     ok = backlog([
         ~"""
@@ -295,6 +297,27 @@ bench_claim_past_scheduled_jobs(Config) ->
     N = 1000,
     {Time, _} = timer:tc(fun() -> claim_and_complete_loop(N) end),
     report(Config, ~"claim_past_scheduled", N, Time).
+
+%% Nothing is due: 100 000 jobs are scheduled for tomorrow beside 100 000
+%% finished ones, which are what make PostgreSQL expect due jobs. Why the
+%% claim order index is not built before PostgreSQL 18: with it, every one of
+%% these claims reads all the scheduled jobs.
+bench_claim_from_an_idle_queue(Config) ->
+    ok = backlog([
+        ~"""
+        INSERT INTO shigoto_jobs (worker, state, scheduled_at, completed_at)
+        SELECT 'shigoto_test_worker', 'completed', now() - g * interval '1 second', now()
+        FROM generate_series(1, 100000) g
+        """,
+        ~"""
+        INSERT INTO shigoto_jobs (worker, scheduled_at)
+        SELECT 'shigoto_test_worker', now() + interval '1 day' + g * interval '1 millisecond'
+        FROM generate_series(1, 100000) g
+        """
+    ]),
+    N = 500,
+    {Time, _} = timer:tc(fun() -> empty_claims(N) end),
+    report(Config, ~"claim_idle_queue", N, Time).
 
 bench_fair_claim_from_a_deep_backlog(Config) ->
     ok = backlog([
@@ -328,6 +351,12 @@ due(N) ->
         integer_to_binary(N),
         ~") g"
     ].
+
+empty_claims(0) ->
+    ok;
+empty_claims(Remaining) ->
+    {ok, []} = shigoto_repo:claim_jobs(?POOL, ~"default", 10),
+    empty_claims(Remaining - 1).
 
 fair_claim_and_complete_loop(Remaining) when Remaining =< 0 ->
     ok;
