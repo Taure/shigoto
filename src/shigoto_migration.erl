@@ -13,10 +13,14 @@ Migrations are idempotent and safe to run multiple times.
 -define(LOCK_ID, 839274630).
 %% The newest vN_statements/0. A CT case fails when a version is added without
 %% raising this.
--define(SCHEMA_VERSION, 7).
-%% The indexes version 7 builds, which an operator may have built first.
+-define(SCHEMA_VERSION, 8).
+-define(CLAIM_ORDER_INDEX, ~"shigoto_jobs_claim_order_idx").
+%% The indexes versions 7 and 8 build, which an operator may have built first.
 -define(BUILT_INDEXES, [
-    ~"shigoto_jobs_claimable_idx", ~"shigoto_jobs_waiting_on_idx", ~"shigoto_batches_active_idx"
+    ~"shigoto_jobs_claimable_idx",
+    ~"shigoto_jobs_waiting_on_idx",
+    ~"shigoto_batches_active_idx",
+    ?CLAIM_ORDER_INDEX
 ]).
 
 -doc """
@@ -28,17 +32,52 @@ the same time migrate one after the other rather than racing on
 `shigoto_config:advisory_lock_timeout/0` (`{error, lock_timeout}` after that,
 which the boot and `m:shigoto_migrator` retry), since any session in the
 database can hold it. The last statement records the schema version as
-the comment on `shigoto_jobs` (`shigoto 7`), replacing any comment set there.
+the comment on `shigoto_jobs` (`shigoto 8`), replacing any comment set there.
 A schema that already records this version or a newer one (written by a newer
 shigoto during a rolling deploy) is left alone: no DDL runs and no table lock is
 taken, so a running system is not blocked. A comment that is not `shigoto <N>`
 (with `N` a positive number of at most 9 digits) counts as no version, and is
-overwritten. A schema with no comment at all that already has the newest
-version's column (`on_dependency_failure`) is also current: `up/1` logs `shigoto_schema_unstamped` once and
-answers `ok` without DDL, so a role that may only read and write rows can run
-it. Run `up/1` once as the table owner to record the version. A schema migrated
-by shigoto 1.9.x has no comment and not that column, so it is migrated like any
-older one, which takes the table owner.
+overwritten. A schema with no comment at all that already has what the newest
+versions add (the `on_dependency_failure` column and a valid
+`shigoto_jobs_claim_order_idx`) is also current: `up/1` logs
+`shigoto_schema_unstamped` once and answers `ok` without DDL, so a role that may
+only read and write rows can run it. Run `up/1` once as the table owner to
+record the version. A schema with no comment that lacks either is migrated like
+any older one, which takes the table owner; one migrated by shigoto 1.9.x is
+such a schema.
+
+Version 8 adds one partial index, in the order `shigoto_repo:claim_jobs/3`
+takes jobs and over the jobs it can take:
+
+```sql
+CREATE INDEX shigoto_jobs_claim_order_idx
+  ON shigoto_jobs (queue, priority DESC, scheduled_at, id)
+  WHERE state IN ('available', 'retryable') AND depends_on = '{}'
+```
+
+A claim then reads the first due jobs of its queue from the index. Without it
+every claim reads and sorts all the due jobs of the queue, which is what takes
+time with many thousands of them waiting. `shigoto_jobs_claimable_idx` stays:
+PostgreSQL uses it for a queue whose jobs are mostly not due yet.
+
+What the index costs: jobs that are not due yet and have a higher `priority`
+than the due ones come first in it. PostgreSQL 18 skips them. Before 18 a claim
+reads past each one, about 5 ms for every 100 000 of them, where it took under
+1 ms without the index. Jobs of one priority are not affected, since the due
+ones come first among them. A queue that holds that many high-priority jobs for
+later next to lower-priority work is better split in two.
+
+The index is built like those of version 7 below, with `shigoto_jobs` locked
+for one read of the whole table, and can be built first in the same way:
+
+```sql
+CREATE INDEX CONCURRENTLY IF NOT EXISTS shigoto_jobs_claim_order_idx
+  ON shigoto_jobs (queue, priority DESC, scheduled_at, id)
+  WHERE state IN ('available', 'retryable') AND depends_on = '{}';
+```
+
+Nothing but the index changes, so nodes on version 7 keep working against a
+version 8 schema and claim through the index as well.
 
 Version 7 adds three partial indexes, drops the claim index the first of them
 replaces, and adds the nullable `shigoto_jobs.on_dependency_failure` column.
@@ -74,7 +113,7 @@ its lock only for the catalog changes.
 
 A concurrent build that fails or is cancelled leaves its index behind, marked
 invalid: it has the name and is never used. The migration looks for that before
-it changes anything. With one of the three invalid it logs
+it changes anything. With one of these indexes invalid it logs
 `shigoto_migration_invalid_index`, answers `{error, {invalid_index, Names}}`
 and leaves the schema as it was, old claim index included, so nodes on the
 previous version keep claiming as before. `DROP INDEX CONCURRENTLY` the index,
@@ -136,7 +175,7 @@ locked(Pool) ->
                             Pool,
                             v1_statements() ++ v2_statements() ++ v3_statements() ++
                                 v4_statements() ++ v5_statements() ++ v6_statements() ++
-                                v7_statements() ++ [version_statement()]
+                                v7_statements() ++ v8_statements() ++ [version_statement()]
                         )
                     )
             end,
@@ -180,20 +219,28 @@ current(Pool) ->
     end.
 
 %% A schema whose version comment was removed has none. When it already has
-%% the newest version's column it is current: a DML-only role could not record
-%% the version anyway, and would otherwise never get past boot. The column is
-%% the marker, not the index, since the index may have been built by hand
-%% ahead of the migration.
+%% what the newest versions add it is current: a DML-only role could not record
+%% the version anyway, and would otherwise never get past boot. Version 7 is
+%% known by its column, not by its indexes, which may have been built by hand
+%% ahead of the migration. Version 8 is only an index, so with the column in
+%% place that index, valid, is all of it.
 unstamped(Pool) ->
     SQL =
         ~"""
-        SELECT count(*) AS found
-        FROM information_schema.columns
-        WHERE table_schema = current_schema() AND table_name = 'shigoto_jobs'
-        AND column_name = 'on_dependency_failure'
+        SELECT EXISTS (
+            SELECT 1 FROM information_schema.columns
+            WHERE table_schema = current_schema() AND table_name = 'shigoto_jobs'
+            AND column_name = 'on_dependency_failure'
+        ) AND EXISTS (
+            SELECT 1
+            FROM pg_index i
+            JOIN pg_class c ON c.oid = i.indexrelid
+            JOIN pg_namespace n ON n.oid = c.relnamespace
+            WHERE n.nspname = current_schema() AND c.relname = $1 AND i.indisvalid
+        ) AS found
         """,
-    case shigoto_db:query(Pool, SQL, []) of
-        #{rows := [#{found := 1}]} ->
+    case shigoto_db:query(Pool, SQL, [?CLAIM_ORDER_INDEX]) of
+        #{rows := [#{found := true}]} ->
             warn_unstamped_once(Pool),
             true;
         #{rows := [#{found := _}]} ->
@@ -528,5 +575,21 @@ v7_statements() ->
         CREATE INDEX IF NOT EXISTS shigoto_batches_active_idx
         ON shigoto_batches (id)
         WHERE state = 'active'
+        """
+    ].
+
+v8_statements() ->
+    [
+        %% In the order claim_jobs/3 takes jobs, over the jobs it can take, so a
+        %% claim reads the first due jobs of its queue and sorts nothing.
+        %% `depends_on = '{}'` is in the predicate because a claim could
+        %% otherwise only tell a waiting job apart by reading its row.
+        %% shigoto_jobs_claimable_idx stays for a queue whose jobs are mostly
+        %% not due yet: this index is read past every such job that outranks
+        %% the due ones.
+        ~"""
+        CREATE INDEX IF NOT EXISTS shigoto_jobs_claim_order_idx
+        ON shigoto_jobs (queue, priority DESC, scheduled_at, id)
+        WHERE state IN ('available', 'retryable') AND depends_on = '{}'
         """
     ].

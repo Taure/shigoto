@@ -11,6 +11,7 @@ for safe multi-node job claiming.
     insert_all/3,
     placed_all/3,
     claim_jobs/3,
+    claim_statement/0,
     claim_jobs_fair/3,
     complete_job/2,
     complete_job/3,
@@ -455,31 +456,38 @@ subquery for every outer row, and each rescan locks and returns more rows.
 """.
 -spec claim_jobs(atom(), binary(), pos_integer()) -> {ok, [map()]} | {error, term()}.
 claim_jobs(Pool, Queue, Limit) ->
-    SQL =
-        ~"""
-        WITH claimed AS (
-          UPDATE shigoto_jobs SET
-            state = 'executing',
-            attempted_at = now(),
-            heartbeat_at = now(),
-            attempt = attempt + 1
-          WHERE id = ANY(ARRAY(
-            SELECT id FROM shigoto_jobs
-            WHERE queue = $1
-            AND state IN ('available', 'retryable')
-            AND scheduled_at <= now()
-            AND depends_on = '{}'
-            ORDER BY priority DESC, scheduled_at ASC, id ASC
-            LIMIT $2
-            FOR UPDATE SKIP LOCKED
-          )) RETURNING *
-        )
-        SELECT * FROM claimed ORDER BY priority DESC, scheduled_at ASC, id ASC
-        """,
-    case query(Pool, SQL, [Queue, Limit]) of
+    case query(Pool, claim_statement(), [Queue, Limit]) of
         #{rows := Rows} -> {ok, Rows};
         {error, _} = Err -> Err
     end.
+
+-doc false.
+%% The statement of claim_jobs/3, for the case that checks its plan. The
+%% locking select reads shigoto_jobs_claim_order_idx: its WHERE has to imply
+%% that index's predicate and its ORDER BY has to be the index's columns after
+%% `queue`, or every claim reads and sorts all the due jobs of its queue.
+-spec claim_statement() -> binary().
+claim_statement() ->
+    ~"""
+    WITH claimed AS (
+      UPDATE shigoto_jobs SET
+        state = 'executing',
+        attempted_at = now(),
+        heartbeat_at = now(),
+        attempt = attempt + 1
+      WHERE id = ANY(ARRAY(
+        SELECT id FROM shigoto_jobs
+        WHERE queue = $1
+        AND state IN ('available', 'retryable')
+        AND scheduled_at <= now()
+        AND depends_on = '{}'
+        ORDER BY priority DESC, scheduled_at ASC, id ASC
+        LIMIT $2
+        FOR UPDATE SKIP LOCKED
+      )) RETURNING *
+    )
+    SELECT * FROM claimed ORDER BY priority DESC, scheduled_at ASC, id ASC
+    """.
 
 -doc """
 Claim due jobs with fair partition interleaving. One job per partition first, then fill.

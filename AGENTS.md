@@ -54,7 +54,7 @@ rebar3 ex_doc               # fix every new warning
 ```
 
 Migrations are not hand-written. `shigoto_migration:up/Pool` runs the versioned,
-idempotent statement sets (`v1..v7`) against a minato pool and answers
+idempotent statement sets (`v1..v8`) against a minato pool and answers
 `{error, Reason}` for the first one that fails. A new version is a new
 `vN_statements/0` plus a bump of `?SCHEMA_VERSION`, which `up/1` records as the
 comment on `shigoto_jobs` and checks to skip a current schema (a CT case fails
@@ -147,7 +147,9 @@ rescues jobs that are still running here.
   `concurrency - active` jobs via `FOR UPDATE SKIP LOCKED` (the locking select
   runs once as `id = ANY(ARRAY(SELECT ... LIMIT n FOR UPDATE SKIP LOCKED))`;
   never `id IN (SELECT ...)`, whose semi join can rescan the subquery and claim
-  past the limit), and starts one monitored executor per
+  past the limit; it reads `shigoto_jobs_claim_order_idx`, so its WHERE and
+  ORDER BY change together with that index, and a CT case checks the plan),
+  and starts one monitored executor per
   job under `shigoto_executor_sup`. Weighted / fair (partition-key) claiming and
   pause/resume live here.
 - **Retry / backoff.** On error, timeout, or crash the executor records a
