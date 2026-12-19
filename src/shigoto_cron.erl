@@ -337,8 +337,6 @@ warn_if_ahead(Name, {_, _} = LastRun, Now) when LastRun > Now ->
 warn_if_ahead(_Name, _LastRun, _Now) ->
     ok.
 
-%% The job takes the defaults that were checked, so the worker is not asked
-%% for them again.
 insert(Name, Schedule, Worker, Args, Defaults) ->
     shigoto_telemetry:cron_scheduled(Name, Worker, Schedule),
     case

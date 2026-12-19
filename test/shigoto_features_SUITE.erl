@@ -896,8 +896,18 @@ test_batch_callback_with_an_invalid_priority_is_unrunnable(_Config) ->
         #{}
     ),
     {ok, [Job]} = shigoto_repo:claim_jobs(?POOL, ~"default", 1),
-    _ = shigoto_executor:execute_sync(Job, ?POOL, 5000),
-    ?assertEqual(ok, shigoto_batch:settle(?POOL, BatchId)),
+    ok = shigoto_log_probe:attach(),
+    try
+        _ = shigoto_executor:execute_sync(Job, ?POOL, 5000),
+        ?assertEqual(ok, shigoto_batch:settle(?POOL, BatchId)),
+        receive
+            {log, error, #{msg := ~"shigoto_batch_callback_unrunnable"} = Report} ->
+                ?assertMatch(#{reason := {invalid_priority, 101}}, Report)
+        after 1000 -> ct:fail(not_reported)
+        end
+    after
+        shigoto_log_probe:detach()
+    end,
     ?assertMatch({ok, #{state := ~"active", completed_jobs := 1}}, shigoto:get_batch(BatchId)),
     ?assertMatch(
         #{rows := [#{count := 0}]},
