@@ -499,8 +499,8 @@ of its own. Rounds are taken in turn and the jobs of one round by `id`,
 whatever their priority: priority decides which job of a partition goes
 first, not which partition does. The list answered is in that order.
 
-A job another transaction has locked (another node's claim, a cancel, a
-reschedule) is passed over, not waited for, and the next job takes its place:
+A job another transaction is changing or has locked for update (another
+node's claim, a cancel, a reschedule) is passed over, not waited for, and the next job takes its place:
 up to twice the limit are chosen before the lock. A claim can still come back
 with fewer jobs than the limit, or none, while due jobs remain, and the queue
 then waits for its next poll. A job claimed is due, waits on no job and is
@@ -538,6 +538,7 @@ claim_jobs_fair(Pool, Queue, Limit) ->
           UPDATE shigoto_jobs SET
             state = 'executing', attempted_at = now(), heartbeat_at = now(), attempt = attempt + 1
           WHERE id = ANY(ARRAY(SELECT id FROM locked))
+          AND state IN ('available', 'retryable')
           RETURNING *
         )
         SELECT claimed.* FROM claimed JOIN chosen USING (id)
