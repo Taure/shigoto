@@ -371,10 +371,12 @@ worker_defaults(Worker) ->
         _:_ -> {error, worker_defaults_failed}
     end.
 
-%% priority and max_attempts are int4 columns.
+%% max_attempts is an int4 column.
 valid_default(queue, Queue) ->
     is_binary(Queue);
-valid_default(_Column, Value) ->
+valid_default(priority, Priority) ->
+    shigoto_job:priority(Priority) =:= ok;
+valid_default(max_attempts, Value) ->
     is_integer(Value) andalso Value >= -2147483648 andalso Value =< 2147483647.
 
 entry_name(Name) when is_binary(Name) -> Name;

@@ -1370,11 +1370,11 @@ a_unique_insert_the_database_refuses_is_answered_not_raised(_Config) ->
 an_insert_the_database_refuses_does_not_quote_the_row(_Config) ->
     Canary = canary(),
     Job = (waiting(shigoto_canary_other_worker, 1))#{
-        args => #{~"canary" => Canary}, priority => 1000
+        args => #{~"canary" => Canary}, priority => 50
     },
     #{} = shigoto_db:query(
         ?POOL,
-        ~"ALTER TABLE shigoto_jobs ADD CONSTRAINT shigoto_test_priority CHECK (priority < 1000)",
+        ~"ALTER TABLE shigoto_jobs ADD CONSTRAINT shigoto_test_priority CHECK (priority < 50)",
         []
     ),
     try

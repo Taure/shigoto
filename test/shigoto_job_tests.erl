@@ -378,3 +378,10 @@ set(Env) ->
      || Key := Value <- maps:merge(#{workers => shigoto_test_workers:all()}, Env)
     ],
     ok.
+
+priority_test() ->
+    [?assertEqual(ok, shigoto_job:priority(P)) || P <- [-100, -1, 0, 1, 100]],
+    [
+        ?assertEqual({error, {invalid_priority, P}}, shigoto_job:priority(P))
+     || P <- [-101, 101, 1.0, ~"1", undefined]
+    ].

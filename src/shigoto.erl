@@ -156,7 +156,10 @@ insert(JobParams) ->
 -doc """
 Insert a job with options. Params: worker, args, meta, queue, priority,
 scheduled_at, max_attempts, unique, tags, batch, depends_on,
-on_dependency_failure. `meta` keys that start with `_shigoto` are reserved:
+on_dependency_failure. `priority` is an integer from -100 to 100, 0 unless the
+job or its worker sets one; another value answers
+`{error, {invalid_priority, Priority}}`, in the testing modes as well. `meta`
+keys that start with `_shigoto` are reserved:
 setting one, other than `_shigoto_carrier`, answers
 `{error, {reserved_key, meta, Key}}`.
 
