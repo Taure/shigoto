@@ -716,7 +716,9 @@ test_fair_claim_passes_over_a_held_job(_Config) ->
         after 5000 -> ct:fail(holder_did_not_release)
         end
     end,
-    {ok, [#{id := Held}, #{id := Last}]} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 10),
+    {ok, [#{id := Held}, #{id := Last}]} = shigoto_repo:claim_jobs_fair(
+        ?POOL, ~"default", 1 bsl 31 - 1
+    ),
     ?assertEqual(lists:last(Free), Last).
 
 %% A job without a key is a partition of its own, also beside a key that

@@ -524,7 +524,7 @@ claim_jobs_fair(Pool, Queue, Limit) ->
           AND depends_on = '{}'
         ),
         chosen AS MATERIALIZED (
-          SELECT id, rn FROM ranked ORDER BY rn, id LIMIT $2 * 2
+          SELECT id, rn FROM ranked ORDER BY rn, id LIMIT $2::bigint * 2
         ),
         locked AS MATERIALIZED (
           SELECT job.id FROM shigoto_jobs job JOIN chosen USING (id)
@@ -532,7 +532,7 @@ claim_jobs_fair(Pool, Queue, Limit) ->
           AND job.scheduled_at <= now() AND job.depends_on = '{}'
           ORDER BY chosen.rn, job.id
           LIMIT $2
-          FOR UPDATE OF job SKIP LOCKED
+          FOR NO KEY UPDATE OF job SKIP LOCKED
         ),
         claimed AS (
           UPDATE shigoto_jobs SET
