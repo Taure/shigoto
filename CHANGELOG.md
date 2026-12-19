@@ -16,6 +16,7 @@ the pull request. CI fails a pull request whose file differs.
 
 - Pass over held jobs in the fair claim and check them again under the lock
 - Let the next job take the place of a held one in the fair claim
+- Take a limit of any size and the weakest lock in the fair claim
 
 ## [2.1.0] - 2026-12-19
 
