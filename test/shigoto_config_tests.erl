@@ -477,7 +477,18 @@ requiring_encryption_needs_a_key() ->
         shigoto_config:check()
     ),
     application:set_env(shigoto, encryption_keys, [crypto:strong_rand_bytes(32)]),
-    ?assertEqual(ok, shigoto_config:check()),
+    ?assertEqual(
+        {error, {shigoto_config, {invalid, encryption_write_format, {unset, require_encrypted}}}},
+        shigoto_config:check()
+    ),
+    [
+        begin
+            application:set_env(shigoto, encryption_write_format, Format),
+            ?assertEqual(ok, shigoto_config:check())
+        end
+     || Format <- [v1, v2]
+    ],
+    application:unset_env(shigoto, encryption_write_format),
     application:unset_env(shigoto, encryption_keys),
     application:set_env(shigoto, require_encrypted, false),
     ?assertEqual(ok, shigoto_config:check()).

@@ -317,8 +317,10 @@ can still claim jobs, and remove it once none can. A 1.10 node cannot open a
 `v2` frame: it hands the stored string to `perform/1`, the attempt fails, and
 after `max_attempts` the job is discarded.
 
-The format written must be one `encryption_read_formats` reads, or the
-application does not start. See the
+The format written must be one `encryption_read_formats` reads, and with
+`require_encrypted` it must be set, not left to the default: what
+`require_encrypted` refuses depends on it. Otherwise the application does not
+start. See the
 [Encryption](encryption.md#upgrading-encryption) guide for the steps.
 """.
 -spec encryption_write_format() -> v1 | v2.
@@ -517,6 +519,9 @@ check() ->
         ok = checked(readable(encryption_write_format(), encryption_read_formats())),
         ok = checked(boolean_checked(require_encrypted, setting(require_encrypted, false))),
         ok = checked(required_has_a_key(require_encrypted(), shigoto_crypto:is_enabled())),
+        ok = checked(
+            required_format_stated(require_encrypted(), setting(encryption_write_format, undefined))
+        ),
         ok = checked(workers_checked(setting(workers, undefined))),
         ok = checked(runs_what_it_claims(workers(), queues() ++ fanout_queues())),
         _ = instance(),
@@ -574,6 +579,14 @@ read_formats_checked(Formats) when is_list(Formats), Formats =/= [] ->
     end;
 read_formats_checked(Formats) ->
     {error, {invalid, encryption_read_formats, Formats}}.
+
+%% What `require_encrypted` refuses depends on the write format, whose default
+%% was `v1` up to 2.1: an inherited default would start refusing the results and
+%% callback args 2.1 left in the clear.
+required_format_stated(true, undefined) ->
+    {error, {invalid, encryption_write_format, {unset, require_encrypted}}};
+required_format_stated(_Required, _Format) ->
+    ok.
 
 %% A node that writes a frame it does not read fails every job it inserts.
 readable(Format, Formats) ->

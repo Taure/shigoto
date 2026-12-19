@@ -39,7 +39,9 @@ crypto_test_() ->
             fun a_unique_key_is_moved_to_the_current_key/0,
             fun keys_are_checked_without_being_shown/0,
             fun a_bad_key_is_not_in_the_error/0,
-            fun the_legacy_calls_still_work/0
+            fun the_legacy_calls_still_work/0,
+            fun a_v2_frame_is_never_resealed_as_v1/0,
+            fun a_format_that_is_not_read_is_not_written/0
         ]}.
 
 v2_round_trip() ->
@@ -418,6 +420,27 @@ the_legacy_calls_still_work() ->
 
 key(N) ->
     binary:copy(<<N>>, 32).
+
+%% v1 binds nothing and leaves a result in the clear: a run under `v1`, on a
+%% node still rolling or rolled back, keeps what was v2.
+a_v2_frame_is_never_resealed_as_v1() ->
+    Args = shigoto_crypto:seal(?PLAIN, ?ARGS),
+    Result = shigoto_crypto:seal(~"1", {result, 1}),
+    set(#{encryption_key => key(1), encryption_write_format => v1}),
+    ?assertEqual(current, shigoto_crypto:reseal(Args, ?ARGS)),
+    ?assertEqual(current, shigoto_crypto:reseal(Result, {result, 1})),
+    set(#{encryption_keys => [key(2), key(1)], encryption_write_format => v1}),
+    {resealed, Moved} = shigoto_crypto:reseal(Result, {result, 1}),
+    ?assertMatch(<<"\"enc:v2:", _/binary>>, Moved),
+    ?assertEqual({ok, ~"1"}, shigoto_crypto:open(Moved, {result, 1})),
+    ?assertEqual(current, shigoto_crypto:reseal(Moved, {result, 1})).
+
+%% Settings changed while the application runs are not checked at boot.
+a_format_that_is_not_read_is_not_written() ->
+    set(#{encryption_key => key(1), encryption_read_formats => [v1]}),
+    ?assertError({shigoto_crypto, {format_not_read, v2}}, shigoto_crypto:seal(?PLAIN, ?ARGS)),
+    set(#{encryption_key => key(1), encryption_write_format => v1, encryption_read_formats => [v2]}),
+    ?assertError({shigoto_crypto, {format_not_read, v1}}, shigoto_crypto:seal(?PLAIN, ?ARGS)).
 
 set(Env) ->
     [application:unset_env(shigoto, Key) || Key <- ?ENV],

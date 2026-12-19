@@ -437,9 +437,8 @@ Rewrite stored job data in the form the current encryption settings write:
 under the newest key, in the configured `encryption_write_format`, and
 encrypted where it is still plaintext.
 
-Run it after changing what is written: after moving to `v2` (the default
-from 3.0, or by removing `{encryption_write_format, v1}`), after putting a new
-key first in
+Run it after changing what is written: after setting
+`encryption_write_format` to `v2`, after putting a new key first in
 `encryption_keys`, or after configuring a key for a table that already holds
 plaintext jobs. It walks `shigoto_jobs`, `shigoto_jobs_archive` and
 `shigoto_batches` by id and, for every value that is not already in the
@@ -462,6 +461,10 @@ the meantime is left alone and counted as `skipped`; run it again to pick
 those up. A running job is not affected by its row being rewritten. It can be
 stopped and started again at any point, and running it twice changes nothing
 the second time.
+
+A v2 value is never written back as v1: with `v1` set it is only moved to
+the newest key. Run it from a 3.0 node: a 2.1 node writing v1 puts v2 results
+and callback args back in the clear.
 
 A v1 ciphertext is bound to nothing, so this is also the moment a v1 value
 that was moved between rows gets bound to the row it was moved to. Run it once

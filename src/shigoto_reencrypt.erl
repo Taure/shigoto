@@ -4,8 +4,8 @@
 %% Rewrites stored job data in the form the current settings write
 %% (`shigoto:reencrypt/0,1`).
 %%
-%% Run it after changing what is written: after moving to `v2` (the default
-%% from 3.0), after putting a new key first in
+%% Run it after changing what is written: after setting
+%% `encryption_write_format` to `v2`, after putting a new key first in
 %% `encryption_keys`, or after configuring a key for a table that already holds
 %% plaintext jobs. It walks `shigoto_jobs`, `shigoto_jobs_archive` and
 %% `shigoto_batches` by id and, for every value that is not already in the
@@ -29,6 +29,8 @@
 %% alone and counted as `skipped`; run it again to pick those up. A running job
 %% is not affected by its row being rewritten. It can be stopped and started again
 %% at any point, and running it twice changes nothing the second time.
+%%
+%% A v2 value is never written back as v1 (`shigoto_crypto:reseal/2`).
 %%
 %% A v1 ciphertext is bound to nothing, so this is also the moment a v1 value
 %% that was moved between rows gets bound to the row it was moved to. Run it soon
