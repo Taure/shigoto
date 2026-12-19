@@ -2,6 +2,7 @@
 -behaviour(ct_suite).
 
 -export([
+    suite/0,
     all/0,
     groups/0,
     init_per_suite/1,
@@ -59,16 +60,16 @@ groups() ->
     ].
 
 %% Numbers to read, not behaviour to check: nothing here fails on a slow run.
+%% The tag keeps the suite out of a run unless it is asked for: rebar.config
+%% excludes it, and `rebar3 proctor ct --only bench` runs it.
+suite() ->
+    [{tags, [bench]}].
+
 init_per_suite(Config) ->
-    case os:getenv("SHIGOTO_BENCH") of
-        "1" ->
-            {ok, _} = application:ensure_all_started(minato),
-            ok = shigoto_test_repo:start(),
-            ok = shigoto_migration:up(?POOL),
-            Config;
-        _ ->
-            {skip, "benchmarks run with SHIGOTO_BENCH=1"}
-    end.
+    {ok, _} = application:ensure_all_started(minato),
+    ok = shigoto_test_repo:start(),
+    ok = shigoto_migration:up(?POOL),
+    Config.
 
 end_per_suite(_Config) ->
     ok.
