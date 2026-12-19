@@ -207,8 +207,9 @@ many a job takes). A call that needs more answers
 `{error, {too_many_unique_locks, Needed, Limit}}` with nothing inserted: split
 the list and insert each part with a call of its own.
 
-A call PostgreSQL refuses answers `{error, {pgsql_error, Fields}}`, cut down
-as `insert/2` cuts it.
+A job `insert/2` would refuse, such as one with an invalid `priority`, refuses
+the whole call with the same error. A call PostgreSQL refuses answers
+`{error, {pgsql_error, Fields}}`, cut down as `insert/2` cuts it.
 """.
 -spec insert_all([map()], map()) -> {ok, [map()]} | {error, term()}.
 insert_all(JobParamsList, Opts) ->

@@ -109,7 +109,7 @@ build_test_job(Worker, Args, Opts) ->
         args => Args,
         attempt => maps:get(attempt, Opts, 1),
         max_attempts => maps:get(max_attempts, Opts, worker_default(Worker, max_attempts, 3)),
-        priority => maps:get(priority, Opts, 0),
+        priority => maps:get(priority, Opts, worker_default(Worker, priority, 0)),
         tags => maps:get(tags, Opts, []),
         meta => maps:get(meta, Opts, #{})
     },

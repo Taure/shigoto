@@ -42,6 +42,7 @@
     test_dependency_policy_applies_to_cancel_and_rescue/1,
     test_dependency_policy_is_validated_on_insert/1,
     test_priority_is_validated_on_insert/1,
+    test_batch_callback_with_an_invalid_priority_is_unrunnable/1,
     test_a_cascaded_job_counts_in_its_batch/1,
     test_statements_run_before_the_policy_column_exists/1,
     test_a_job_naming_no_module_can_be_discarded/1,
@@ -87,6 +88,7 @@ all() ->
         test_dependency_policy_applies_to_cancel_and_rescue,
         test_dependency_policy_is_validated_on_insert,
         test_priority_is_validated_on_insert,
+        test_batch_callback_with_an_invalid_priority_is_unrunnable,
         test_a_cascaded_job_counts_in_its_batch,
         test_statements_run_before_the_policy_column_exists,
         test_a_job_naming_no_module_can_be_discarded,
@@ -881,6 +883,24 @@ test_priority_is_validated_on_insert(_Config) ->
             ],
             #{}
         ).
+
+test_batch_callback_with_an_invalid_priority_is_unrunnable(_Config) ->
+    {ok, #{id := BatchId}} = shigoto_batch:create(?POOL, #{callback_worker => shigoto_urgent_worker}),
+    {ok, _} = shigoto_repo:insert_job(
+        ?POOL,
+        #{worker => shigoto_test_worker, args => #{~"action" => ~"succeed"}, batch => BatchId},
+        #{}
+    ),
+    {ok, [Job]} = shigoto_repo:claim_jobs(?POOL, ~"default", 1),
+    _ = shigoto_executor:execute_sync(Job, ?POOL, 5000),
+    ?assertEqual(ok, shigoto_batch:settle(?POOL, BatchId)),
+    ?assertMatch({ok, #{state := ~"active", completed_jobs := 1}}, shigoto:get_batch(BatchId)),
+    ?assertMatch(
+        #{rows := [#{count := 0}]},
+        shigoto_db:query(
+            ?POOL, ~"SELECT count(*) FROM shigoto_jobs WHERE worker = 'shigoto_urgent_worker'", []
+        )
+    ).
 
 test_dependency_policy_is_validated_on_insert(_Config) ->
     Params = #{worker => shigoto_test_worker, args => #{}},

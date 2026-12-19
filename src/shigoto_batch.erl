@@ -44,7 +44,8 @@ ends.
 The callback worker is checked like the worker of any job before its args are
 read, and both before the batch is
 touched. A node that cannot run the callback (it does not have the module, the
-module is outside its `workers` list, or it cannot read the `callback_args`)
+module is outside its `workers` list, its `priority/0` is outside -100..100,
+or it cannot read the `callback_args`)
 leaves the batch `active`, writes nothing and logs
 `shigoto_batch_callback_unrunnable`. Every node looks at such a batch again
 each `rescue_interval`, so the first node that can run the callback settles it:
@@ -349,16 +350,26 @@ callback(#{callback_worker := Name, discarded_jobs := Discarded} = Batch) ->
         end,
     case shigoto_job:worker(Name) of
         {ok, Worker} ->
-            case callback_args(Batch) of
-                {ok, Args} when is_map(Args) ->
+            case {priority(Worker), callback_args(Batch)} of
+                {{error, _} = Invalid, _} ->
+                    Invalid;
+                {ok, {ok, Args}} when is_map(Args) ->
                     {job, #{worker => Worker, args => with_event(Args, Event)}};
-                {ok, _NotAMap} ->
+                {ok, {ok, _NotAMap}} ->
                     {error, invalid_callback_args};
-                {error, Reason} ->
+                {ok, {error, Reason}} ->
                     {error, Reason}
             end;
         {error, {unknown_worker, _Name}} ->
             {error, unknown_worker}
+    end.
+
+%% The callback job takes the worker's priority/0, which an insert refuses
+%% outside -100..100: that would roll the settling back on every pass.
+priority(Worker) ->
+    case erlang:function_exported(Worker, priority, 0) of
+        true -> shigoto_job:priority(Worker:priority());
+        false -> ok
     end.
 
 enqueued(none) ->
@@ -366,7 +377,7 @@ enqueued(none) ->
 enqueued({job, JobParams}) ->
     case shigoto:insert(JobParams) of
         {ok, _JobOrConflict} -> ok;
-        {error, _Reason} -> error({?MODULE, callback_not_enqueued})
+        {error, Reason} -> error({?MODULE, {callback_not_enqueued, Reason}})
     end.
 
 %% The key is shigoto's: one a row holds already is not what tells the callback
