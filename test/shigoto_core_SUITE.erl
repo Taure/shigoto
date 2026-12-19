@@ -51,6 +51,14 @@
     test_fair_claim_takes_equal_jobs_oldest_first/1,
     test_fair_claim_takes_a_round_by_id/1,
     test_fair_claim_answers_a_round_by_id/1,
+    test_fair_claim_passes_over_a_held_job/1,
+    test_fair_claim_passes_over_two_held_jobs/1,
+    test_fair_claim_locks_in_claim_order/1,
+    test_fair_claim_gives_each_unkeyed_job_a_round/1,
+    test_fair_claim_takes_a_job_under_a_key_share_lock/1,
+    test_fair_claim_skips_a_job_rescheduled_under_it/1,
+    test_fair_claim_skips_a_job_claimed_under_it/1,
+    test_fair_claim_keeps_a_key_apart_from_an_unkeyed_job/1,
     test_fanout_answers_equal_jobs_by_id/1,
     test_snooze_preserves_attempt_count/1,
     test_snooze_does_not_use_up_attempts/1,
@@ -106,6 +114,14 @@ all() ->
         test_fair_claim_takes_equal_jobs_oldest_first,
         test_fair_claim_takes_a_round_by_id,
         test_fair_claim_answers_a_round_by_id,
+        test_fair_claim_passes_over_a_held_job,
+        test_fair_claim_passes_over_two_held_jobs,
+        test_fair_claim_locks_in_claim_order,
+        test_fair_claim_gives_each_unkeyed_job_a_round,
+        test_fair_claim_takes_a_job_under_a_key_share_lock,
+        test_fair_claim_skips_a_job_rescheduled_under_it,
+        test_fair_claim_skips_a_job_claimed_under_it,
+        test_fair_claim_keeps_a_key_apart_from_an_unkeyed_job,
         test_fanout_answers_equal_jobs_by_id,
         test_snooze_preserves_attempt_count,
         test_snooze_does_not_use_up_attempts,
@@ -679,6 +695,83 @@ test_fair_claim_answers_a_round_by_id(_Config) ->
     {ok, Claimed} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 10),
     ?assertEqual(Ids, [Id || #{id := Id} <- Claimed]).
 
+test_fair_claim_passes_over_a_held_job(_Config) ->
+    [Held | Free] = [queued(#{partition_key => Key}) || Key <- [~"a", ~"b", ~"c", ~"d"]],
+    Holder = held(Held, ~"FOR UPDATE"),
+    try
+        {ok, Claimed} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 2),
+        ?assertEqual(lists:sublist(Free, 2), ids(Claimed))
+    after
+        released(Holder)
+    end,
+    {ok, Rest} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 1 bsl 31 - 1),
+    ?assertEqual([Held, lists:last(Free)], ids(Rest)).
+
+test_fair_claim_passes_over_two_held_jobs(_Config) ->
+    [First, Second | Free] = [
+        queued(#{partition_key => Key})
+     || Key <- [~"a", ~"b", ~"c", ~"d", ~"e"]
+    ],
+    Holders = [held(Id, ~"FOR UPDATE") || Id <- [First, Second]],
+    try
+        {ok, Claimed} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 2),
+        ?assertEqual(lists:sublist(Free, 2), ids(Claimed))
+    after
+        [released(Holder) || Holder <- Holders]
+    end.
+
+test_fair_claim_locks_in_claim_order(_Config) ->
+    [First | _] = [queued(#{partition_key => ~"a"}) || _ <- lists:seq(1, 5)],
+    Other = queued(#{partition_key => ~"b"}),
+    {ok, Claimed} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 2),
+    ?assertEqual([First, Other], ids(Claimed)).
+
+test_fair_claim_gives_each_unkeyed_job_a_round(_Config) ->
+    First = queued(#{}),
+    Second = queued(#{}),
+    _Keyed = [queued(#{partition_key => ~"a"}) || _ <- lists:seq(1, 2)],
+    {ok, Claimed} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 2),
+    ?assertEqual([First, Second], ids(Claimed)).
+
+%% A row of another table that references the job takes this lock.
+test_fair_claim_takes_a_job_under_a_key_share_lock(_Config) ->
+    Job = queued(#{partition_key => ~"a"}),
+    Holder = held(Job, ~"FOR KEY SHARE"),
+    try
+        {ok, Claimed} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 1),
+        ?assertEqual([Job], ids(Claimed))
+    after
+        released(Holder)
+    end.
+
+test_fair_claim_skips_a_job_rescheduled_under_it(_Config) ->
+    Job = queued(#{partition_key => ~"a"}),
+    ?assertEqual(
+        [],
+        changed_under_claim(
+            ~"UPDATE shigoto_jobs SET scheduled_at = now() + interval '1 hour' WHERE id = $1", Job
+        )
+    ).
+
+test_fair_claim_skips_a_job_claimed_under_it(_Config) ->
+    Job = queued(#{partition_key => ~"a"}),
+    ?assertEqual(
+        [],
+        changed_under_claim(
+            ~"UPDATE shigoto_jobs SET state = 'executing', attempt = attempt + 1 WHERE id = $1", Job
+        )
+    ),
+    ?assertMatch({ok, #{attempt := 1}}, shigoto_repo:get_job(?POOL, Job)).
+
+%% A job without a key is a partition of its own, also beside a key that
+%% spells out its id.
+test_fair_claim_keeps_a_key_apart_from_an_unkeyed_job(_Config) ->
+    Loose = queued(#{}),
+    Named = queued(#{partition_key => <<"null_", (integer_to_binary(Loose))/binary>>}),
+    _Later = queued(#{partition_key => ~"other"}),
+    {ok, Claimed} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 2),
+    ?assertEqual([Loose, Named], [Id || #{id := Id} <- Claimed]).
+
 test_fanout_answers_equal_jobs_by_id(_Config) ->
     Job = #{worker => shigoto_test_worker, args => #{}},
     {ok, Inserted} = shigoto_repo:insert_all(?POOL, [Job, Job, Job], #{}),
@@ -912,6 +1005,106 @@ test_debounce_resets_scheduled_at(_Config) ->
 %%----------------------------------------------------------------------
 %% Helpers
 %%----------------------------------------------------------------------
+
+%% Runs a fair claim that stops in a shadowed now() after it has read the
+%% table, changes the job meanwhile, and answers the ids the claim took: only
+%% the check under the lock can see the change.
+changed_under_claim(Change, Job) ->
+    #{} = shigoto_db:query(?POOL, ~"DROP SCHEMA IF EXISTS shigoto_probe CASCADE", []),
+    #{} = shigoto_db:query(?POOL, ~"CREATE SCHEMA shigoto_probe", []),
+    #{} = shigoto_db:query(
+        ?POOL,
+        ~"""
+        CREATE FUNCTION shigoto_probe.now() RETURNS timestamptz VOLATILE LANGUAGE plpgsql AS $$
+        BEGIN
+          PERFORM pg_advisory_lock_shared(4711);
+          PERFORM pg_advisory_unlock_shared(4711);
+          RETURN pg_catalog.now();
+        END $$
+        """,
+        []
+    ),
+    Self = self(),
+    Gate = spawn_link(fun() ->
+        shigoto_db:transaction(?POOL, fun() ->
+            #{} = shigoto_db:query(?POOL, ~"SELECT pg_advisory_xact_lock(4711)", []),
+            Self ! shut,
+            receive
+                open -> ok
+            end
+        end)
+    end),
+    receive
+        shut -> ok
+    after 5000 -> ct:fail(gate_did_not_shut)
+    end,
+    try
+        spawn_link(fun() ->
+            Result = shigoto_db:transaction(?POOL, fun() ->
+                #{} = shigoto_db:query(
+                    ?POOL, ~"SET LOCAL search_path = shigoto_probe, pg_catalog, public", []
+                ),
+                shigoto_repo:claim_jobs_fair(?POOL, ~"default", 1)
+            end),
+            Self ! {claimed, Result}
+        end),
+        ok = stopped(50),
+        #{} = shigoto_db:query(?POOL, Change, [Job]),
+        Gate ! open,
+        receive
+            {claimed, {ok, Claimed}} -> ids(Claimed)
+        after 10000 -> ct:fail(claim_did_not_end)
+        end
+    after
+        Gate ! open,
+        shigoto_db:query(?POOL, ~"DROP SCHEMA shigoto_probe CASCADE", [])
+    end.
+
+stopped(0) ->
+    timeout;
+stopped(Tries) ->
+    case
+        shigoto_db:query(
+            ?POOL,
+            ~"SELECT count(*) AS n FROM pg_locks WHERE locktype = 'advisory' AND NOT granted",
+            []
+        )
+    of
+        #{rows := [#{n := 1}]} ->
+            ok;
+        _ ->
+            timer:sleep(100),
+            stopped(Tries - 1)
+    end.
+
+held(Id, Mode) ->
+    Self = self(),
+    Holder = spawn_link(fun() ->
+        shigoto_db:transaction(?POOL, fun() ->
+            #{rows := [_]} = shigoto_db:query(
+                ?POOL, [~"SELECT id FROM shigoto_jobs WHERE id = $1 ", Mode], [Id]
+            ),
+            Self ! {holding, self()},
+            receive
+                release -> ok
+            end
+        end),
+        Self ! {released, self()}
+    end),
+    receive
+        {holding, Holder} -> Holder
+    after 5000 -> ct:fail(holder_did_not_lock)
+    end.
+
+released(Holder) ->
+    Holder ! release,
+    receive
+        {released, Holder} -> ok
+    after 5000 -> ct:fail(holder_did_not_release)
+    end.
+
+ids(Jobs) ->
+    [Id || #{id := Id} <- Jobs].
 
 queued(Extra) ->
     {ok, #{id := JobId}} = shigoto_repo:insert_job(
