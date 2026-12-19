@@ -156,6 +156,8 @@ loggable({shigoto_cron, _} = Reason) ->
     Reason;
 loggable({shigoto_db, _} = Reason) ->
     Reason;
+loggable({shigoto_crypto, {format_not_read, _}} = Reason) ->
+    Reason;
 loggable(Reason) when is_atom(Reason) -> Reason;
 loggable(Reason) when is_tuple(Reason), tuple_size(Reason) > 0, is_atom(element(1, Reason)) ->
     element(1, Reason);

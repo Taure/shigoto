@@ -74,16 +74,13 @@ Insert functions answer the row as stored: `args` in the map returned by
 From a release that writes v1 (2.1 and earlier by default), with a key
 configured:
 
-1. Set the write format on every node and deploy 3.0, in any order:
-   `{encryption_write_format, v2}` from 1.11 to 2.1, and
-   `{encryption_write_format, v1}` from 1.10 or earlier or with
-   `{require_encrypted, true}`. Keep the setting: a node rolled back to 2.1
-   writes v1 unless told otherwise. 1.11 and later read both, so while
-   releases are mixed, and after a rollback, every node can run every job.
-2. If you set v1: once every node runs 3.0 and you will not go back to 1.10,
-   set `{encryption_write_format, v2}` on every node, with
-   `{require_encrypted, false}` until step 4. New values are written as v2;
-   nodes that still write v1 read them.
+1. Deploy 3.0 to every node, in any order. From 1.11 to 2.1 nothing needs to
+   be set: 3.0 writes v2 and those releases read it, so while releases are
+   mixed, and after a rollback, every node can run every job. From 1.10 or
+   earlier, set `{encryption_write_format, v1}` first.
+2. Once every node runs 3.0 and you will not go back to 1.10, set
+   `{encryption_write_format, v2}` on every node, or remove the `v1` setting.
+   New values are written as v2; nodes that still write v1 read them.
 3. Run `shigoto:reencrypt()` once, from a 3.0 node: run on 2.1 it writes v2
    results and callback args back in the clear. It rewrites stored jobs, archived jobs and
    batches as v2, encrypts what was plaintext, moves every `unique_key` to
@@ -91,7 +88,10 @@ configured:
    job which jobs it waits for (`_shigoto_deps`), which is what a job is
    handed results by after step 4.
 4. When it reports `failed => 0` and `skipped => 0`, set
-   `{encryption_read_formats, [v2]}` and `{require_encrypted, true}`.
+   `{encryption_read_formats, [v2]}`, `{encryption_write_format, v2}` and
+   `{require_encrypted, true}`. Keep the write format set: a node rolled back
+   to 2.1 writes v1 unless told otherwise, and 3.0 does not start with
+   `[v2]` and no write format.
 
 After step 4 a v1 frame, or a plaintext row inserted by hand, is refused
 instead of run, and a job is handed a result only when its sealed `meta` names
@@ -201,8 +201,10 @@ By default a row with plaintext args is run even though a key is configured,
 so that jobs inserted before encryption was turned on keep working. It also
 means someone who can write to the table can enqueue a job without knowing
 the key. `{require_encrypted, true}` closes that: plaintext `args` or `meta`
-fail the job with `plaintext_refused`, and in `v2` a plaintext result is not
-handed to a waiting job.
+fail the job with `plaintext_refused`. With `{encryption_write_format, v2}`
+set, not only defaulted, a plaintext result is not handed to a waiting job
+and plaintext batch callback args are not run either: results written in the
+clear by 2.1 are left alone until the setting says they have been resealed.
 
 ## Filtering on args
 

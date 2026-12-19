@@ -569,12 +569,20 @@ missing from its batch's count.
 The result is propagated to any jobs that depend on this one (see
 `resolve_dependencies/2`) so they can read it via `deps_results`. With an
 encryption key and the `v2` write format it is stored encrypted, bound to this
-job's id, and stays so in the `deps_results` of its dependents.
+job's id, and stays so in the `deps_results` of its dependents. A result
+that cannot be stored because the write format is not one the node reads
+answers `{error, {format_not_read, Format}}` and writes nothing.
 """.
 -spec complete_job(atom(), claim(), term()) -> ok | {error, lost | term()}.
 complete_job(Pool, Claim, Result) ->
     {JobId, Attempt} = fence(Claim),
-    ResultJson = sealed_result(JobId, encode_result(Result)),
+    try sealed_result(JobId, encode_result(Result)) of
+        ResultJson -> completed(Pool, JobId, Attempt, ResultJson)
+    catch
+        error:{shigoto_crypto, {format_not_read, _} = Unsealable} -> {error, Unsealable}
+    end.
+
+completed(Pool, JobId, Attempt, ResultJson) ->
     SQL =
         ~"""
         WITH done AS (

@@ -83,6 +83,7 @@ interface to write against.
 
 -export([
     seal/2,
+    sealed_as/3,
     open/2,
     open_term/2,
     reseal/2,
@@ -139,6 +140,16 @@ seal(Plain, Context) when is_binary(Plain) ->
         [Key | _] -> sealed(written_format(), Key, Plain, Context)
     end.
 
+-doc false.
+%% `Plain` sealed for the column `Context` as `Stored` was: a v2 frame stays v2,
+%% anything else is sealed as `seal/2` seals it.
+-spec sealed_as(binary(), binary(), context()) -> binary().
+sealed_as(Stored, Plain, Context) when is_binary(Stored), is_binary(Plain) ->
+    case {frame(Stored, Context), keys()} of
+        {{v2, _Encoded}, [Key | _]} -> sealed(v2, Key, Plain, Context);
+        _Other -> seal(Plain, Context)
+    end.
+
 %% The boot refuses a format that is not read; this refuses it when the settings
 %% were changed while the application runs, before a frame no node opens is
 %% stored.
@@ -165,8 +176,8 @@ sealed(v2, Key, Plain, Context) ->
 %% Decrypt a stored value of the column `Context`.
 %%
 %% A value that is not a frame is plaintext, and is answered as it is unless
-%% `require_encrypted` is set and the configured write format would have
-%% encrypted that column. An empty `meta` is always accepted: it is the column's
+%% `require_encrypted` is set and covers that column: args, meta and cron args
+%% always, results and callback args when `v2` is the stated write format. An empty `meta` is always accepted: it is the column's
 %% default.
 -spec open(binary(), context()) -> {ok, binary()} | {error, failure()}.
 open(Stored, Context) when is_binary(Stored) ->
@@ -191,7 +202,7 @@ plaintext(Stored, {Column, _Bound}) ->
 is_covered(meta, Stored) ->
     Stored =/= ~"{}";
 is_covered(Column, _Stored) when Column =:= result; Column =:= callback_args ->
-    shigoto_config:encryption_write_format() =:= v2;
+    shigoto_config:stated_write_format() =:= v2;
 is_covered(_Column, _Stored) ->
     true.
 
@@ -267,7 +278,7 @@ plain_term(Term, {Column, _Bound}) ->
 
 -doc false.
 %% Whether a value of `Column` has to be a ciphertext: a key is configured,
-%% `require_encrypted` is set and the write format encrypts that column.
+%% `require_encrypted` is set and covers that column.
 -spec is_required(args | meta | cron_args | callback_args | result) -> boolean().
 is_required(Column) ->
     keys() =/= [] andalso shigoto_config:require_encrypted() andalso is_covered(Column, <<>>).

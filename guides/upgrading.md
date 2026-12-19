@@ -8,26 +8,19 @@ or with this upgrade. Nothing in the schema changes.
 
 With an encryption key configured, 3.0 writes `v2` frames unless
 `{encryption_write_format, v1}` is set; 2.1 writes `v1` unless told otherwise.
-1.11 and later read both. Before you deploy, set the write format on every
-node and keep it, so that a node rolled back to 2.1 writes what it reads:
+1.11 and later read both, so from 1.11 a rolling upgrade, and a rollback to
+2.1, need no setting. While a node on 1.10 or earlier can claim jobs, set
+`{encryption_write_format, v1}`.
 
-- `{encryption_write_format, v2}` from 1.11 to 2.1, without
-  `require_encrypted`.
-- `{encryption_write_format, v1}` while a node on 1.10 or earlier can claim
-  jobs, and with `{require_encrypted, true}`.
+`require_encrypted` refuses plaintext results and batch callback args only
+when `{encryption_write_format, v2}` is set, as in 2.1. With the default it
+refuses plaintext args and meta, so the results 2.1 wrote in the clear keep
+being handed on.
 
-3.0 does not start when the write format is not in `encryption_read_formats`,
-or when `require_encrypted` is set and the write format is not. Under `v2`,
-`require_encrypted` also refuses plaintext results and batch callback args,
-which 2.1 writing `v1` left in the clear. With `require_encrypted`, move to
-`v2` in this order:
-
-1. Deploy 3.0 with `{encryption_write_format, v1}`.
-2. On every node, set `{require_encrypted, false}` and
-   `{encryption_write_format, v2}`.
-3. Run `shigoto:reencrypt()` until it reports `failed => 0` and
-   `skipped => 0`.
-4. Set `{require_encrypted, true}` again.
+3.0 does not start when the write format is not in
+`encryption_read_formats`, or when `encryption_read_formats` leaves `v1` out
+and the write format is not set. Keep that setting: a node rolled back to 2.1
+writes `v1` unless told otherwise.
 
 Run `shigoto:reencrypt()` from a 3.0 node once no 2.1 node is left: run on
 2.1 it writes `v2` results and callback args back in the clear. See

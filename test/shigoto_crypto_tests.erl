@@ -41,7 +41,9 @@ crypto_test_() ->
             fun a_bad_key_is_not_in_the_error/0,
             fun the_legacy_calls_still_work/0,
             fun a_v2_frame_is_never_resealed_as_v1/0,
-            fun a_format_that_is_not_read_is_not_written/0
+            fun a_format_that_is_not_read_is_not_written/0,
+            fun results_are_required_only_under_a_stated_v2/0,
+            fun a_v2_frame_is_resealed_as_v2/0
         ]}.
 
 v2_round_trip() ->
@@ -441,6 +443,27 @@ a_format_that_is_not_read_is_not_written() ->
     ?assertError({shigoto_crypto, {format_not_read, v2}}, shigoto_crypto:seal(?PLAIN, ?ARGS)),
     set(#{encryption_key => key(1), encryption_write_format => v1, encryption_read_formats => [v2]}),
     ?assertError({shigoto_crypto, {format_not_read, v1}}, shigoto_crypto:seal(?PLAIN, ?ARGS)).
+
+%% 2.1 wrote results in the clear unless `v2` was set; a default that changed
+%% under `require_encrypted` would refuse them.
+results_are_required_only_under_a_stated_v2() ->
+    set(#{encryption_key => key(1), require_encrypted => true}),
+    ?assertEqual({ok, ~"1"}, shigoto_crypto:open(~"1", {result, 1})),
+    ?assertEqual({ok, ~"{}"}, shigoto_crypto:open(~"{}", {callback_args, ~"w"})),
+    ?assertEqual({error, plaintext_refused}, shigoto_crypto:open(?PLAIN, ?ARGS)),
+    set(#{encryption_key => key(1), require_encrypted => true, encryption_write_format => v2}),
+    ?assertEqual({error, plaintext_refused}, shigoto_crypto:open(~"1", {result, 1})),
+    ?assertEqual({error, plaintext_refused}, shigoto_crypto:open(~"{}", {callback_args, ~"w"})).
+
+a_v2_frame_is_resealed_as_v2() ->
+    Stored = shigoto_crypto:seal(?PLAIN, {meta, ~"w"}),
+    set(#{encryption_keys => [key(2), key(1)], encryption_write_format => v1}),
+    Sealed = shigoto_crypto:sealed_as(Stored, ~"{\"n\":1}", {meta, ~"w"}),
+    ?assertMatch(<<"\"enc:v2:", _/binary>>, Sealed),
+    ?assertEqual({ok, ~"{\"n\":1}"}, shigoto_crypto:open(Sealed, {meta, ~"w"})),
+    ?assertNotMatch(
+        <<"\"enc:v2:", _/binary>>, shigoto_crypto:sealed_as(?PLAIN, ?PLAIN, {meta, ~"w"})
+    ).
 
 set(Env) ->
     [application:unset_env(shigoto, Key) || Key <- ?ENV],
