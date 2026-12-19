@@ -12,12 +12,19 @@ the pull request. CI fails a pull request whose file differs.
 
 ## [unreleased]
 
+### Features
+
+- Claim through an index in claim order
+
+### Testing
+
+- Claims from a queue of 100 000 jobs
+
+## [2.0.4] - 2026-12-18
+
 ### Bug Fixes
 
-- Answer claimed jobs in the order they are claimed
-- Take a round of the fair claim by priority
-- Keep a round of the fair claim in id order
-- Answer fanout jobs of one priority and time by id
+- Answer claimed jobs in the order they are claimed (#77)
 
 ## [2.0.3] - 2026-12-18
 
