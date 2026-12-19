@@ -14,22 +14,13 @@ the pull request. CI fails a pull request whose file differs.
 
 ### Bug Fixes
 
-- Take no lock for a role that does not own the tables
-- Give a schema moved to PostgreSQL 18 the claim order index
+- Pass over held jobs in the fair claim and check them again under the lock
+
+## [2.1.0] - 2026-12-19
 
 ### Features
 
-- Claim through an index in claim order
-- Build the claim order index on PostgreSQL 18 and later only
-
-### Refactoring
-
-- End the version 7 rule with version 8
-
-### Testing
-
-- Claims from a queue of 100 000 jobs
-- Claims from an idle queue of scheduled jobs
+- Claim through an index in claim order on PostgreSQL 18 (#81)
 
 ## [2.0.4] - 2026-12-18
 
