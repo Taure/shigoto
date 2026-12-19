@@ -14,13 +14,28 @@ the pull request. CI fails a pull request whose file differs.
 
 ### Bug Fixes
 
-- Pass over held jobs in the fair claim and check them again under the lock
-- Let the next job take the place of a held one in the fair claim
-- Take a limit of any size and the weakest lock in the fair claim
+- Leave a batch whose callback priority is invalid unsettled
+- Name an invalid priority only when it is small
+- Keep upgrades and rollbacks safe under the v2 default
+
+### CI
+
+- Drop PostgreSQL 14
+
+### Features
+
+- Keep job priority from -100 to 100
+- Write v2 frames by default
 
 ### Testing
 
-- Cover the fair claim's re-check, claim order and lock
+- Pin the batch refusal to its reason and cover the echo bound
+
+## [2.1.1] - 2026-12-19
+
+### Bug Fixes
+
+- Pass over held jobs in the fair claim and check them again under the lock (#83)
 
 ## [2.1.0] - 2026-12-19
 
