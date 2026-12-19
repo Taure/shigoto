@@ -18,6 +18,7 @@ the pull request. CI fails a pull request whose file differs.
 - Name an invalid priority only when it is small
 - Keep upgrades and rollbacks safe under the v2 default
 - Cover results under require_encrypted only when v2 is stated
+- Require a stated write format with require_encrypted
 
 ### CI
 
