@@ -25,6 +25,10 @@ the pull request. CI fails a pull request whose file differs.
 
 - Drop PostgreSQL 14
 
+### Documentation
+
+- Order the 1.10 upgrade around require_encrypted
+
 ### Features
 
 - Keep job priority from -100 to 100
