@@ -15,6 +15,7 @@ the pull request. CI fails a pull request whose file differs.
 ### Bug Fixes
 
 - Take no lock for a role that does not own the tables
+- Give a schema moved to PostgreSQL 18 the claim order index
 
 ### Features
 
