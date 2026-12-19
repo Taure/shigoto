@@ -17,6 +17,7 @@ the pull request. CI fails a pull request whose file differs.
 - Leave a batch whose callback priority is invalid unsettled
 - Name an invalid priority only when it is small
 - Keep upgrades and rollbacks safe under the v2 default
+- Cover results under require_encrypted only when v2 is stated
 
 ### CI
 
