@@ -9,14 +9,23 @@ modes as well. A cron entry whose worker answers one is skipped, as an entry
 with an invalid `queue/0` is. Jobs already stored keep their priority and are
 claimed as before.
 
-Before you upgrade, look for priorities outside the range:
+A batch whose callback worker answers one is not settled: it stays `active`
+and `shigoto_batch_callback_unrunnable` is logged, as for a callback worker a
+node does not have, until the worker is fixed.
+
+Before you upgrade, look for priorities outside the range in your code
+(`priority() ->` in workers, `priority =>` in inserts) and in the database:
 
 ```sql
-SELECT DISTINCT priority FROM shigoto_jobs WHERE priority NOT BETWEEN -100 AND 100;
+SELECT DISTINCT worker, priority FROM shigoto_jobs WHERE priority NOT BETWEEN -100 AND 100;
+SELECT name, worker, priority FROM shigoto_cron WHERE priority NOT BETWEEN -100 AND 100;
 ```
 
-and change the workers and inserts that set them. Nothing else changes, and
-2.1 and 3.0 nodes can run side by side.
+The jobs table only holds the jobs kept by pruning, so a worker that has not
+run lately is found in the code, not there. 2.1 nodes keep inserting what
+they are given while the upgrade rolls out, so look again once the last of
+them is gone. Nothing else changes, and 2.1 and 3.0 nodes can run side by
+side.
 
 ## From 2.0 to 2.1
 

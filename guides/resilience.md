@@ -110,9 +110,8 @@ overload. Enable via configuration:
 ]}
 ```
 
-Low-priority jobs are shed first. Shigoto maps job priorities to seki levels:
-
-Priorities run from -100 to 100.
+Priorities run from -100 to 100. Low-priority jobs are shed first. Shigoto
+maps job priorities to seki levels:
 
 | Job Priority | Seki Level | Behavior |
 |-------------|-----------|----------|
