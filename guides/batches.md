@@ -96,8 +96,8 @@ A discarded or cancelled job that is retried (`shigoto:retry/1`,
 ends. Retrying a job of a batch that has already run its callback does not run
 it again.
 
-With `encryption_write_format` `v2`, `callback_args` are encrypted like job
-args. With `v1`, the default, they are stored in the clear, as in 1.10.
+With `encryption_write_format` `v2`, the default, `callback_args` are
+encrypted like job args. With `v1` they are stored in the clear, as in 1.10.
 
 ### A callback a node cannot run
 

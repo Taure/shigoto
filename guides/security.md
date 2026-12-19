@@ -50,9 +50,8 @@ and cron workers go through the same check, so list them too.
 
 ## What a moved ciphertext does
 
-In the `v2` format, which is written once `encryption_write_format` is set to
-`v2`, a ciphertext is bound to the column it was written to and to the worker
-its row names. A job's result is bound to
+In the `v2` format, the default from 3.0, a ciphertext is bound to the
+column it was written to and to the worker its row names. A job's result is bound to
 the id of the job that produced it, and a job is handed only the results of
 the jobs it was inserted to wait for: their ids are kept in its `meta`, under
 `_shigoto_deps`, which is sealed for its worker.
@@ -62,7 +61,7 @@ the jobs it was inserted to wait for: their ids are kept in its `meta`, under
 | `args` of worker A | `args` of worker B | job fails, `decrypt_failed` |
 | `args` | `meta`, `result`, `callback_args` | fails, `decrypt_failed` |
 | `result` of job 1 | `deps_results` entry for job 2 | the waiting job fails, `decrypt_failed` |
-| `result` of job 1 | `deps_results` entry for job 1, in a job that did not wait for job 1 | fails, `decrypt_failed`, with `require_encrypted` set. Without it the row can leave the list out and the result **opens** |
+| `result` of job 1 | `deps_results` entry for job 1, in a job that did not wait for job 1 | fails, `decrypt_failed`, with `require_encrypted` set and `encryption_write_format` `v2`. Without them the row can leave the list out and the result **opens** |
 | `result` of job 1 | `deps_results` entry for job 1, with the `meta` of a job of the same worker that did wait for job 1 | **opens**: that worker was to read it |
 | `args` of worker A | `args` of another job of worker A | **opens**: worker A runs again with args it was given before |
 
@@ -71,25 +70,25 @@ row. The id of a job is not known when its args are encrypted, and binding to
 it would cost a second statement per insert. Make workers idempotent, which
 at-least-once delivery asks for anyway.
 
-The list of jobs a job waited for only holds once `require_encrypted` is set.
+The list of jobs a job waited for only holds once `require_encrypted` is set,
+with `{encryption_write_format, v2}`.
 Until then a row without the list is accepted, because a job inserted by 1.10,
 or before a key was configured, has none, and because plaintext `meta` can say
 anything. `shigoto:reencrypt/0,1` gives every waiting job its list, so setting
 `require_encrypted` after it loses no job. A worker that sends its
 `deps_results` on (an email, a webhook) is where a copied result would
-surface: set `require_encrypted`.
+surface: set `require_encrypted` and `{encryption_write_format, v2}`.
 
 A key of `deps_results` names a job only when it is the id as PostgreSQL
 writes it: `5`, never `05`, `+5` or ` 5`. Under any other key the waiting
 job fails with `decrypt_failed`, `shigoto:reencrypt/0,1` counts the value as
 `failed`, and the job is not put on the list.
 
-A v1 ciphertext, written by 1.10 and by this release until
-`encryption_write_format` is set to `v2`, is bound to nothing: none of the
-rows above fail for it. `v1` is the default because a 1.10 node cannot read
-`v2`. Set `v2` once every node runs this release and none will go back to
-1.10; a 1.10 node that claims a `v2` job fails it, and after `max_attempts` the
-job is discarded. See [Upgrading encryption](encryption.md#upgrading-encryption).
+A v1 ciphertext, written by 1.10, by 1.11 to 2.1 unless `v2` was set, and by
+this release when `encryption_write_format` is `v1`, is bound to nothing: none
+of the rows above fail for it. `v2` is the default from 3.0. Set `v1` only
+while a 1.10 node can claim jobs: such a node fails a `v2` job, and after
+`max_attempts` the job is discarded. See [Upgrading encryption](encryption.md#upgrading-encryption).
 
 A value that does not open never reaches a worker. The job fails with one of
 `decrypt_failed`, `format_refused` or `plaintext_refused`, retries like any
@@ -197,7 +196,10 @@ sees ciphertext.
 The application does not start with a key that is not 32 bytes, a key listed
 twice, an unknown `encryption_write_format` or `encryption_read_formats`, a
 `workers` that is not a list of atoms, an `instance` that is not lower-case
-letters, digits and `_`, `require_encrypted` without a key, a `notifier`
+letters, digits and `_`, `require_encrypted` without a key or without a
+set `encryption_write_format`, an `encryption_write_format` that
+`encryption_read_formats` leaves out, or left unset when they leave out
+`v1`, a `notifier`
 minato would not connect with (`ssl_options` without `ssl => true`, which
 would not be encrypted), or any other setting it cannot run with. The error is
 `{shigoto_config, {invalid, Setting, Value}}`. It names the setting and never
@@ -208,8 +210,10 @@ With a key configured, `shigoto_plaintext_jobs_accepted` is logged once per
 boot while `require_encrypted` is not set.
 
 A setting changed while the application runs (`application:set_env/3`, a
-release upgrade) is not checked again, so the two that guard something are
+release upgrade) is not checked again, so the three that guard something are
 read to fail closed. `require_encrypted` is on unless it is exactly `false`.
+An `encryption_write_format` removed while the application runs is `v2` for
+`require_encrypted`, which then refuses plaintext results and callback args.
 An `instance` that is not a valid name raises
 `{shigoto_config, {invalid, instance, Value}}` wherever it is read (a lock,
 the stager, the migration, which answers it as `{error, _}`): it is never
@@ -218,14 +222,21 @@ caller, and the passes that take a lock (rescue, cron, staging) fail and are
 tried again until the value is valid; the node stays up. Change `instance`
 in the configuration and restart the node.
 
+An `encryption_write_format` changed to one `encryption_read_formats` leaves
+out, or the other way round, is refused before anything is written: an
+insert raises `{shigoto_crypto, {format_not_read, Format}}` in its caller,
+a cron pass logs it, and a job that completes fails its attempt with
+`{format_not_read, Format}` after `perform/1` has run, so it runs again on
+the next attempt.
+
 ## Options
 
 | Option | Default | |
 |---|---|---|
 | `workers` | required | Modules that may run as workers, batch callbacks and cron workers. `[]` runs no job, and needs `queues` and `fanout_queues` to be `[]` as well |
-| `encryption_write_format` | `v1` | `v1` is what 1.10 writes and reads. `v2` binds ciphertexts and also encrypts results and batch callback args, and 1.10 cannot read it: set it once every node runs this release and none will be rolled back, or the 1.10 nodes fail those jobs and in the end discard them. Planned to become the default in a later release |
+| `encryption_write_format` | `v2` | `v2` binds ciphertexts and also encrypts results and batch callback args. `v1` is what 1.10 writes and reads: set it only while a 1.10 node can claim jobs, or those nodes fail `v2` jobs and in the end discard them. Must be one of `encryption_read_formats`, and set when those leave out `v1` or `require_encrypted` is set |
 | `encryption_read_formats` | `[v1, v2]` | Frames that are opened. Drop `v1` once `shigoto:reencrypt/0` has rewritten everything |
-| `require_encrypted` | `false` | Refuse to run a job whose args or meta are plaintext (and, in `v2`, to hand on a plaintext result). Needs a key: with `true` and no key the application does not start (`{invalid, require_encrypted, no_encryption_key}`) |
+| `require_encrypted` | `false` | Refuse to run a job whose args or meta are plaintext (and, with `encryption_write_format` `v2`, to hand on a plaintext result). Needs a key and a set `encryption_write_format`: without them the application does not start (`{invalid, require_encrypted, no_encryption_key}`, `{invalid, encryption_write_format, {unset, require_encrypted}}`) |
 | `instance` | `undefined` | Name of this installation, for its own locks and notification channel |
 | `advisory_lock_timeout` | `5000` | Milliseconds to wait for an advisory lock |
 | `unique_lock_limit` | `1000` | Advisory locks one `insert_all/1,2` call may take for its unique jobs, at most 5000 |
@@ -246,7 +257,7 @@ in the configuration and restart the node.
   (see [Unique jobs](encryption.md#unique-jobs)).
 - Do not remove an old key from `encryption_keys` before
   `shigoto:reencrypt/0` reports `failed => 0` and `skipped => 0`.
-- With `encryption_write_format` `v1`, the default: `result`, `deps_results`
+- With `encryption_write_format` `v1`: `result`, `deps_results`
   and batch `callback_args` are in the clear, and a ciphertext can be moved
   between rows and columns.
 - Someone who can write to the table can still delete jobs, change their

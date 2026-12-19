@@ -27,7 +27,8 @@ all() ->
         shigoto_test_worker,
         shigoto_timeout_worker,
         shigoto_unique_queue_worker,
-        shigoto_unique_worker
+        shigoto_unique_worker,
+        shigoto_urgent_worker
     ].
 
 restore() ->

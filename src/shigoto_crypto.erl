@@ -38,11 +38,11 @@ worker, which runs that worker again with args it has already been given.
 `KeyId` names the key, so a v2 frame is opened with that key alone. A v1 frame
 is tried under every configured key.
 
-Which frame is written is `shigoto_config:encryption_write_format/0`: `v1`
-unless `v2` is set. Releases up to 1.10 cannot open a v2 frame, so set `v2`
-only once every node runs this release and none will go back. In `v1` only
-what those releases encrypt is encrypted: `args`, `meta` and cron entry args.
-In `v2` job results and batch callback args are as well.
+Which frame is written is `shigoto_config:encryption_write_format/0`: `v2`
+unless `v1` is set. Releases up to 1.10 cannot open a v2 frame, so set `v1`
+while a node of those can still claim jobs. In `v1` only what those releases
+encrypt is encrypted: `args`, `meta` and cron entry args. In `v2` job results
+and batch callback args are as well.
 
 Which frames are read is `shigoto_config:encryption_read_formats/0`.
 
@@ -83,6 +83,7 @@ interface to write against.
 
 -export([
     seal/2,
+    sealed_as/3,
     open/2,
     open_term/2,
     reseal/2,
@@ -136,7 +137,27 @@ Why a value was not opened: it does not decrypt under any configured key
 seal(Plain, Context) when is_binary(Plain) ->
     case keys() of
         [] -> Plain;
-        [Key | _] -> sealed(shigoto_config:encryption_write_format(), Key, Plain, Context)
+        [Key | _] -> sealed(written_format(), Key, Plain, Context)
+    end.
+
+-doc false.
+%% `Plain` sealed for the column `Context` as `Stored` was: a v2 frame stays v2,
+%% anything else is sealed as `seal/2` seals it.
+-spec sealed_as(binary(), binary(), context()) -> binary().
+sealed_as(Stored, Plain, Context) when is_binary(Stored), is_binary(Plain) ->
+    case {frame(Stored, Context), keys()} of
+        {{v2, _Encoded}, [Key | _]} -> sealed(v2, Key, Plain, Context);
+        _Other -> seal(Plain, Context)
+    end.
+
+%% The boot refuses a format that is not read; this refuses it when the settings
+%% were changed while the application runs, before a frame no node opens is
+%% stored.
+written_format() ->
+    Format = shigoto_config:encryption_write_format(),
+    case lists:member(Format, shigoto_config:encryption_read_formats()) of
+        true -> Format;
+        false -> error({shigoto_crypto, {format_not_read, Format}})
     end.
 
 sealed(v1, Key, Plain, {Column, _Bound} = Context) when
@@ -155,9 +176,9 @@ sealed(v2, Key, Plain, Context) ->
 %% Decrypt a stored value of the column `Context`.
 %%
 %% A value that is not a frame is plaintext, and is answered as it is unless
-%% `require_encrypted` is set and the configured write format would have
-%% encrypted that column. An empty `meta` is always accepted: it is the column's
-%% default.
+%% `require_encrypted` is set and covers that column: args, meta and cron
+%% args always, results and callback args when the write format is `v2`. An
+%% empty `meta` is always accepted: it is the column's default.
 -spec open(binary(), context()) -> {ok, binary()} | {error, failure()}.
 open(Stored, Context) when is_binary(Stored) ->
     case {frame(Stored, Context), keys()} of
@@ -257,7 +278,7 @@ plain_term(Term, {Column, _Bound}) ->
 
 -doc false.
 %% Whether a value of `Column` has to be a ciphertext: a key is configured,
-%% `require_encrypted` is set and the write format encrypts that column.
+%% `require_encrypted` is set and covers that column.
 -spec is_required(args | meta | cron_args | callback_args | result) -> boolean().
 is_required(Column) ->
     keys() =/= [] andalso shigoto_config:require_encrypted() andalso is_covered(Column, <<>>).
@@ -282,11 +303,15 @@ reseal(Stored, Context) when is_binary(Stored) ->
 
 %% A frame is opened before it is called current: one that was moved to
 %% another row or column names the right key and still does not open here.
-reopened(Frame, Key, Stored, Context) ->
+%% A v2 frame is never written back as v1, which binds nothing and leaves
+%% results and callback args in the clear: under `v1` it is only moved to the
+%% newest key.
+reopened({Version, _Encoded} = Frame, Key, Stored, Context) ->
     case open(Stored, Context) of
         {ok, Plain} ->
             case is_current(Frame, Key) of
                 true -> current;
+                false when Version =:= v2 -> {resealed, sealed(v2, Key, Plain, Context)};
                 false -> resealed(Plain, Stored, Context)
             end;
         {error, _} = Failed ->
@@ -304,7 +329,7 @@ resealed(Plain, Stored, Context) ->
 %% A v1 frame does not say which key wrote it; it is current when the newest
 %% key opens it.
 is_current({Version, Encoded}, Key) ->
-    shigoto_config:encryption_write_format() =:= Version andalso
+    (Version =:= v2 orelse shigoto_config:encryption_write_format() =:= Version) andalso
         try base64:decode(Encoded) of
             Frame -> is_under(Version, Frame, Key)
         catch
@@ -462,10 +487,11 @@ encrypt(Plain) when is_binary(Plain) ->
     end.
 
 -doc """
-Decrypt a v1 frame; anything else is answered as it is. Raises
+Decrypt a v1 frame; plaintext is answered as it is. Raises
 `error({shigoto_crypto, decrypt_failed})` for a frame that does not open, where
-earlier releases answered the ciphertext. Kept for callers of earlier releases;
-shigoto itself does not use it.
+earlier releases answered the ciphertext, and for every v2 frame, which is what
+is written by default from 3.0. Kept for callers of earlier releases; shigoto
+itself does not use it. Read jobs with `shigoto:get_job/1` instead.
 """.
 -spec decrypt(binary()) -> binary().
 decrypt(Stored) when is_binary(Stored) ->

@@ -41,6 +41,9 @@
     test_dependency_policy_defaults_to_the_application_setting/1,
     test_dependency_policy_applies_to_cancel_and_rescue/1,
     test_dependency_policy_is_validated_on_insert/1,
+    test_priority_is_validated_on_insert/1,
+    test_batch_callback_with_an_invalid_priority_is_unrunnable/1,
+    test_a_result_that_cannot_be_sealed_fails_the_attempt/1,
     test_a_cascaded_job_counts_in_its_batch/1,
     test_statements_run_before_the_policy_column_exists/1,
     test_a_job_naming_no_module_can_be_discarded/1,
@@ -85,6 +88,9 @@ all() ->
         test_dependency_policy_defaults_to_the_application_setting,
         test_dependency_policy_applies_to_cancel_and_rescue,
         test_dependency_policy_is_validated_on_insert,
+        test_priority_is_validated_on_insert,
+        test_batch_callback_with_an_invalid_priority_is_unrunnable,
+        test_a_result_that_cannot_be_sealed_fails_the_attempt,
         test_a_cascaded_job_counts_in_its_batch,
         test_statements_run_before_the_policy_column_exists,
         test_a_job_naming_no_module_can_be_discarded,
@@ -105,7 +111,7 @@ all() ->
     ].
 
 %% The cases that store something encrypted run once with each
-%% `encryption_write_format`: `v1`, the default, and `v2`.
+%% `encryption_write_format`: `v1` and `v2`.
 groups() ->
     [{frames_v1, [], encrypting()}, {frames_v2, [], encrypting()}].
 
@@ -163,7 +169,7 @@ test_bulk_insert_empty(_Config) ->
 
 test_bulk_insert_draws_ids_in_the_order_given(_Config) ->
     {ok, #{id := BatchId}} = shigoto_batch:create(?POOL, #{}),
-    Given = lists:seq(1, 200),
+    Given = lists:seq(-100, 99),
     Plain = [#{worker => shigoto_test_worker, args => #{}, priority => N} || N <- Given],
     Batched = [Job#{batch => BatchId} || Job <- Plain],
     {ok, Singly} = shigoto_repo:insert_all(?POOL, Plain, #{}),
@@ -848,6 +854,70 @@ test_dependency_policy_applies_to_cancel_and_rescue(_Config) ->
     ?assertMatch(#{state := ~"discarded"}, job(Stale)),
     ?assertMatch(#{state := ~"cancelled"}, job(AfterRescue)).
 
+test_priority_is_validated_on_insert(_Config) ->
+    Params = #{worker => shigoto_test_worker, args => #{}},
+    [
+        ?assertEqual(
+            {error, {invalid_priority, Priority}},
+            shigoto_repo:insert_job(?POOL, Params#{priority => Priority}, #{})
+        )
+     || Priority <- [101, -101, 2147483647, 1.5, null]
+    ],
+    ?assertEqual(
+        {error, {invalid_priority, not_an_integer}},
+        shigoto_repo:insert_job(?POOL, Params#{priority => binary:copy(~"5", 1000)}, #{})
+    ),
+    ?assertEqual(
+        {error, {invalid_priority, 101}},
+        shigoto_repo:insert_job(?POOL, #{worker => shigoto_urgent_worker, args => #{}}, #{})
+    ),
+    ?assertEqual(
+        {error, {invalid_priority, -101}},
+        shigoto_repo:insert_all(?POOL, [Params, Params#{priority => -101}], #{})
+    ),
+    ?assertMatch(
+        #{rows := [#{count := 0}]},
+        shigoto_db:query(?POOL, ~"SELECT count(*) FROM shigoto_jobs", [])
+    ),
+    {ok, [#{priority := 100}, #{priority := -100}, #{priority := 0}]} =
+        shigoto_repo:insert_all(
+            ?POOL,
+            [
+                Params#{priority => 100},
+                Params#{priority => -100},
+                #{worker => shigoto_urgent_worker, args => #{}, priority => 0}
+            ],
+            #{}
+        ).
+
+test_batch_callback_with_an_invalid_priority_is_unrunnable(_Config) ->
+    {ok, #{id := BatchId}} = shigoto_batch:create(?POOL, #{callback_worker => shigoto_urgent_worker}),
+    {ok, _} = shigoto_repo:insert_job(
+        ?POOL,
+        #{worker => shigoto_test_worker, args => #{~"action" => ~"succeed"}, batch => BatchId},
+        #{}
+    ),
+    {ok, [Job]} = shigoto_repo:claim_jobs(?POOL, ~"default", 1),
+    ok = shigoto_log_probe:attach(),
+    try
+        _ = shigoto_executor:execute_sync(Job, ?POOL, 5000),
+        ?assertEqual(ok, shigoto_batch:settle(?POOL, BatchId)),
+        receive
+            {log, error, #{msg := ~"shigoto_batch_callback_unrunnable"} = Report} ->
+                ?assertMatch(#{reason := {invalid_priority, 101}}, Report)
+        after 1000 -> ct:fail(not_reported)
+        end
+    after
+        shigoto_log_probe:detach()
+    end,
+    ?assertMatch({ok, #{state := ~"active", completed_jobs := 1}}, shigoto:get_batch(BatchId)),
+    ?assertMatch(
+        #{rows := [#{count := 0}]},
+        shigoto_db:query(
+            ?POOL, ~"SELECT count(*) FROM shigoto_jobs WHERE worker = 'shigoto_urgent_worker'", []
+        )
+    ).
+
 test_dependency_policy_is_validated_on_insert(_Config) ->
     Params = #{worker => shigoto_test_worker, args => #{}},
     ?assertEqual(
@@ -936,6 +1006,34 @@ waiting(Params) ->
         ?POOL, maps:merge(#{worker => shigoto_test_worker, args => #{}}, Params), #{}
     ),
     JobId.
+
+%% Settings changed while the node runs can leave it writing a format it does
+%% not read. The attempt fails with that reason, so the job backs off instead
+%% of waiting for the rescue to run perform/1 again.
+test_a_result_that_cannot_be_sealed_fails_the_attempt(_Config) ->
+    application:set_env(shigoto, encryption_key, crypto:strong_rand_bytes(32)),
+    application:set_env(shigoto, encryption_write_format, v1),
+    try
+        {ok, #{id := Id}} = shigoto_repo:insert_job(
+            ?POOL,
+            #{worker => shigoto_result_worker, args => #{~"action" => ~"produce", ~"value" => 1}},
+            #{}
+        ),
+        application:set_env(shigoto, encryption_write_format, v2),
+        application:set_env(shigoto, encryption_read_formats, [v1]),
+        {ok, [Claimed]} = shigoto_repo:claim_jobs(?POOL, ~"default", 1),
+        ?assertEqual(
+            {error, {format_not_read, v2}}, shigoto_executor:execute_sync(Claimed, ?POOL, 5000)
+        ),
+        #{state := State, errors := Errors, result := Result} = job(Id),
+        ?assertEqual({~"retryable", null}, {State, Result}),
+        ?assertNotEqual(nomatch, binary:match(Errors, ~"format_not_read"))
+    after
+        [
+            application:unset_env(shigoto, Key)
+         || Key <- [encryption_key, encryption_write_format, encryption_read_formats]
+        ]
+    end.
 
 job(JobId) ->
     {ok, Job} = shigoto_repo:get_job(?POOL, JobId),

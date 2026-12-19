@@ -66,7 +66,8 @@ manual_capture_test_() ->
         fun manual_reset_clears/0,
         fun manual_insert_all_captures/0,
         fun manual_scheduled_state/0,
-        fun manual_unknown_filter_key_raises/0
+        fun manual_unknown_filter_key_raises/0,
+        fun manual_priority/0
     ]}.
 
 manual_captures_without_persisting() ->
@@ -117,6 +118,33 @@ manual_scheduled_state() ->
     ok = shigoto_testing:assert_enqueued(#{state => ~"scheduled"}),
     ok = shigoto_testing:refute_enqueued(#{state => ~"available"}).
 
+manual_priority() ->
+    shigoto_testing:reset(),
+    ?assertEqual(
+        {error, {invalid_priority, 101}},
+        shigoto:insert(#{worker => shigoto_test_worker, args => #{}, priority => 101})
+    ),
+    ?assertEqual(
+        {error, {invalid_priority, 101}},
+        shigoto:insert(#{worker => shigoto_urgent_worker, args => #{}})
+    ),
+    ?assertEqual(
+        {error, {invalid_priority, -101}},
+        shigoto:insert_all([
+            #{worker => shigoto_test_worker, args => #{}},
+            #{worker => shigoto_test_worker, args => #{}, priority => -101}
+        ])
+    ),
+    ?assertEqual(
+        {error, {invalid_priority, 101}},
+        shigoto:insert_all([
+            #{worker => shigoto_test_worker, args => #{}},
+            #{worker => shigoto_urgent_worker, args => #{}}
+        ])
+    ),
+    ?assertEqual([], shigoto_testing:all_enqueued()),
+    {ok, #{priority := 5}} = shigoto:insert(#{worker => shigoto_configured_worker, args => #{}}).
+
 manual_unknown_filter_key_raises() ->
     ?assertError(
         {unknown_filter_key, [workr]}, shigoto_testing:assert_enqueued(#{workr => nope})
@@ -132,7 +160,8 @@ inline_mode_test_() ->
         fun inline_result_payload/0,
         fun inline_insert_all_runs_each/0,
         fun inline_failure_raises/0,
-        fun inline_snooze_scheduled/0
+        fun inline_snooze_scheduled/0,
+        fun inline_priority/0
     ]}.
 
 inline_runs_and_completes() ->
@@ -164,6 +193,16 @@ inline_failure_raises() ->
         shigoto:insert(#{worker => shigoto_test_worker, args => #{~"action" => ~"fail"}})
     ).
 
+inline_priority() ->
+    ?assertEqual(
+        {error, {invalid_priority, 101}},
+        shigoto:insert(#{worker => shigoto_urgent_worker, args => #{}})
+    ),
+    ?assertEqual(
+        {error, {invalid_priority, -101}},
+        shigoto:insert_all([#{worker => shigoto_test_worker, args => #{}, priority => -101}])
+    ).
+
 inline_snooze_scheduled() ->
     ?assertMatch(
         {ok, #{state := ~"scheduled", snooze := 60}},
@@ -186,3 +225,9 @@ testing_mode_requires_confirmation_test() ->
 testing_mode_disabled_by_default_test() ->
     application:unset_env(shigoto, testing),
     ?assertEqual(disabled, shigoto_config:testing_mode()).
+
+perform_job_priority_test() ->
+    ?assertEqual({ok, 7}, shigoto:perform_job(shigoto_priority_probe_worker, #{})),
+    ?assertEqual(
+        {ok, 3}, shigoto:perform_job(shigoto_priority_probe_worker, #{}, #{priority => 3})
+    ).

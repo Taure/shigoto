@@ -92,7 +92,7 @@ hex-publish.yml through Workload Identity.
 ## Conventions
 
 - OTP 28+ (`.tool-versions`: erlang 28.4.1, rebar 3.28.0); README floor OTP 27+,
-  PostgreSQL 9.5+.
+  PostgreSQL 15+.
 - The `~"..."` sigil for binaries, never `<<"...">>` (see `shigoto_notifier`).
 - No `lists:foldl/foldr` - list comprehensions + `maps:from_list`, or explicit
   named recursion. (`shigoto_queue`'s dispatch fold predates this; do not add
@@ -219,7 +219,9 @@ rescues jobs that are still running here.
   (`_shigoto_deps`, `waiting_for/2` in `shigoto_repo`), and
   `shigoto_job:opened/1` hands it no result of another job: a result is bound
   to its producer, not to its reader. A row without the list is accepted
-  until `require_encrypted` is set; `shigoto_reencrypt` writes the list.
+  until `require_encrypted` is set under write format `v2` (the format in
+  effect, so a default left in a running node counts as `v2`);
+  `shigoto_reencrypt` writes the list.
 - **Context propagation.** `shigoto_propagator` is a behaviour (`inject/0`,
   `attach/1`, `detach/1`) named by the `propagator` setting; shigoto has no
   tracing dependency. The carrier is stamped into `meta` under
@@ -253,10 +255,11 @@ rescues jobs that are still running here.
   reason through `shigoto_error`.
 - **Encryption.** `shigoto_crypto:seal/2` and `open/2` take the context a value
   belongs to (`{args | meta | cron_args | callback_args, Worker}` or
-  `{result, JobId}`). v2 frames (`encryption_write_format` `v2`, opt-in) are
-  bound to it; v1 frames, the default write format because 1.10 reads nothing
-  else, are not. Do not make v2 the default in a release whose predecessor
-  cannot read it. A value that does not
+  `{result, JobId}`). v2 frames (`encryption_write_format` `v2`, the
+  default from 3.0, which 2.1 reads) are bound to it; v1 frames, what 1.10
+  reads, are not. A default write format must be one the previous release
+  reads, and the format written one `encryption_read_formats` reads (checked
+  at boot). A value that does not
   open is an error, never passed on. `shigoto_reencrypt` rewrites stored
   values in the current format. A `unique_key` is an HMAC with a key
   configured. The unique fields in the clear are only looked for, which sends
@@ -342,7 +345,7 @@ the database, as two shigoto nodes do, so its cases read what happened from
 the rows: every job claimed once, a job whose node died run again elsewhere, a
 cancel reaching the node that runs the job, one cron job per minute.
 
-CI runs `rebar3 ct` on PostgreSQL 14 to 18 (`postgres` job in ci.yml), and a
+CI runs `rebar3 ct` on PostgreSQL 15 to 18 (`postgres` job in ci.yml), and a
 release needs every one of them green. Locally:
 `SHIGOTO_PG_VERSION=18 docker compose up -d --wait`. The `pgbouncer` compose
 profile puts PgBouncer in transaction mode on :5557; the lifecycle suite runs

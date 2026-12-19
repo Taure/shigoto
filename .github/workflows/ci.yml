@@ -47,7 +47,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        postgres: ['14', '15', '16', '17', '18']
+        postgres: ['15', '16', '17', '18']
     env:
       SHIGOTO_PG_VERSION: ${{ matrix.postgres }}
       # The ci job runs every case once. Here a case that does not depend on
