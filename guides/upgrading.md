@@ -2,6 +2,10 @@
 
 ## From 2.1 to 3.0
 
+3.0 needs PostgreSQL 15 or later. PostgreSQL 14 reached its end of life on
+12 November 2026 and is no longer tested; move to a supported server before
+or with this upgrade. Nothing in the schema changes.
+
 A job's `priority` is an integer from -100 to 100. An insert with another
 value, set on the job or answered by the worker's `priority/0`, answers
 `{error, {invalid_priority, Priority}}` and inserts nothing, in the testing

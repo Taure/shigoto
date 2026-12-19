@@ -282,7 +282,7 @@ shigoto_sup (one_for_one)
 ## Requirements
 
 - Erlang/OTP 27+
-- PostgreSQL 9.5+
+- PostgreSQL 15+
 
 ## License
 

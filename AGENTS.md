@@ -92,7 +92,7 @@ hex-publish.yml through Workload Identity.
 ## Conventions
 
 - OTP 28+ (`.tool-versions`: erlang 28.4.1, rebar 3.28.0); README floor OTP 27+,
-  PostgreSQL 9.5+.
+  PostgreSQL 15+.
 - The `~"..."` sigil for binaries, never `<<"...">>` (see `shigoto_notifier`).
 - No `lists:foldl/foldr` - list comprehensions + `maps:from_list`, or explicit
   named recursion. (`shigoto_queue`'s dispatch fold predates this; do not add
@@ -351,7 +351,7 @@ the database, as two shigoto nodes do, so its cases read what happened from
 the rows: every job claimed once, a job whose node died run again elsewhere, a
 cancel reaching the node that runs the job, one cron job per minute.
 
-CI runs `rebar3 ct` on PostgreSQL 14 to 18 (`postgres` job in ci.yml), and a
+CI runs `rebar3 ct` on PostgreSQL 15 to 18 (`postgres` job in ci.yml), and a
 release needs every one of them green. Locally:
 `SHIGOTO_PG_VERSION=18 docker compose up -d --wait`. The `pgbouncer` compose
 profile puts PgBouncer in transaction mode on :5557; the lifecycle suite runs
