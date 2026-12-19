@@ -499,16 +499,18 @@ of its own. Rounds are taken in turn and the jobs of one round by `id`,
 whatever their priority: priority decides which job of a partition goes
 first, not which partition does. The list answered is in that order.
 
-A job that another claim holds is passed over, not waited for, so two nodes
-claiming one fair queue at once can each come back with fewer jobs than the
-limit. A job claimed is due, waits on no job and is available or retryable
-at the moment it is locked.
+A job another transaction has locked (another node's claim, a cancel, a
+reschedule) is passed over, not waited for, and the next job takes its place:
+up to twice the limit are chosen before the lock. A claim can still come back
+with fewer jobs than the limit, or none, while due jobs remain, and the queue
+then waits for its next poll. A job claimed is due, waits on no job and is
+available or retryable at the moment it is locked.
 """.
 -spec claim_jobs_fair(atom(), binary(), pos_integer()) -> {ok, [map()]} | {error, term()}.
 claim_jobs_fair(Pool, Queue, Limit) ->
     %% A window function cannot take row locks, so the jobs are chosen first
-    %% and locked after, skipping those another claim holds. The lock reads
-    %% the newest version of each row and checks it again in full.
+    %% and locked after, skipping those another transaction holds. The lock
+    %% reads the newest version of each row and checks it again in full.
     SQL =
         ~"""
         WITH ranked AS (
@@ -522,14 +524,15 @@ claim_jobs_fair(Pool, Queue, Limit) ->
           AND depends_on = '{}'
         ),
         chosen AS MATERIALIZED (
-          SELECT id, rn FROM ranked ORDER BY rn, id LIMIT $2
+          SELECT id, rn FROM ranked ORDER BY rn, id LIMIT $2 * 2
         ),
         locked AS MATERIALIZED (
-          SELECT id FROM shigoto_jobs
-          WHERE id = ANY(ARRAY(SELECT id FROM chosen))
-          AND queue = $1 AND state IN ('available', 'retryable') AND scheduled_at <= now()
-          AND depends_on = '{}'
-          FOR UPDATE SKIP LOCKED
+          SELECT job.id FROM shigoto_jobs job JOIN chosen USING (id)
+          WHERE job.queue = $1 AND job.state IN ('available', 'retryable')
+          AND job.scheduled_at <= now() AND job.depends_on = '{}'
+          ORDER BY chosen.rn, job.id
+          LIMIT $2
+          FOR UPDATE OF job SKIP LOCKED
         ),
         claimed AS (
           UPDATE shigoto_jobs SET

@@ -686,7 +686,7 @@ test_fair_claim_answers_a_round_by_id(_Config) ->
 %% Another node's claim holds the first job: this claim takes the rest at
 %% once instead of waiting for it.
 test_fair_claim_passes_over_a_held_job(_Config) ->
-    [Held | Free] = [queued(#{partition_key => Key}) || Key <- [~"a", ~"b", ~"c"]],
+    [Held | Free] = [queued(#{partition_key => Key}) || Key <- [~"a", ~"b", ~"c", ~"d"]],
     Self = self(),
     Holder = spawn_link(fun() ->
         shigoto_db:transaction(?POOL, fun() ->
@@ -705,11 +705,10 @@ test_fair_claim_passes_over_a_held_job(_Config) ->
     after 5000 -> ct:fail(holder_did_not_lock)
     end,
     try
-        {Micros, {ok, [#{id := First}, #{id := Second}]}} = timer:tc(fun() ->
-            shigoto_repo:claim_jobs_fair(?POOL, ~"default", 10)
-        end),
-        ?assertEqual(Free, [First, Second]),
-        ?assert(Micros < 1000000)
+        {ok, [#{id := First}, #{id := Second}]} = shigoto_repo:claim_jobs_fair(
+            ?POOL, ~"default", 2
+        ),
+        ?assertEqual(lists:sublist(Free, 2), [First, Second])
     after
         Holder ! release,
         receive
@@ -717,7 +716,8 @@ test_fair_claim_passes_over_a_held_job(_Config) ->
         after 5000 -> ct:fail(holder_did_not_release)
         end
     end,
-    {ok, [#{id := Held}]} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 10).
+    {ok, [#{id := Held}, #{id := Last}]} = shigoto_repo:claim_jobs_fair(?POOL, ~"default", 10),
+    ?assertEqual(lists:last(Free), Last).
 
 %% A job without a key is a partition of its own, also beside a key that
 %% spells out its id.
