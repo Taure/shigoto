@@ -12,6 +12,10 @@ the pull request. CI fails a pull request whose file differs.
 
 ## [unreleased]
 
+### Bug Fixes
+
+- Take no lock for a role that does not own the tables
+
 ### Features
 
 - Claim through an index in claim order
