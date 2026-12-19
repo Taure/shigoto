@@ -498,35 +498,47 @@ partition the next, and so on; a job without a `partition_key` is a partition
 of its own. Rounds are taken in turn and the jobs of one round by `id`,
 whatever their priority: priority decides which job of a partition goes
 first, not which partition does. The list answered is in that order.
+
+A job that another claim holds is passed over, not waited for, so two nodes
+claiming one fair queue at once can each come back with fewer jobs than the
+limit. A job claimed is due, waits on no job and is available or retryable
+at the moment it is locked.
 """.
 -spec claim_jobs_fair(atom(), binary(), pos_integer()) -> {ok, [map()]} | {error, term()}.
 claim_jobs_fair(Pool, Queue, Limit) ->
-    %% Two-phase: first get fair-ordered IDs via window function, then lock and update.
-    %% The CTE selects IDs in fair order, outer query locks them.
+    %% A window function cannot take row locks, so the jobs are chosen first
+    %% and locked after, skipping those another claim holds. The lock reads
+    %% the newest version of each row and checks it again in full.
     SQL =
         ~"""
         WITH ranked AS (
           SELECT id,
-            ROW_NUMBER() OVER (
-              PARTITION BY COALESCE(partition_key, 'null_' || id::text)
+            CASE WHEN partition_key IS NULL THEN 1 ELSE ROW_NUMBER() OVER (
+              PARTITION BY partition_key
               ORDER BY priority DESC, scheduled_at ASC, id ASC
-            ) as rn
+            ) END AS rn
           FROM shigoto_jobs
           WHERE queue = $1 AND state IN ('available', 'retryable') AND scheduled_at <= now()
           AND depends_on = '{}'
         ),
-        to_claim AS (
+        chosen AS MATERIALIZED (
           SELECT id, rn FROM ranked ORDER BY rn, id LIMIT $2
+        ),
+        locked AS MATERIALIZED (
+          SELECT id FROM shigoto_jobs
+          WHERE id = ANY(ARRAY(SELECT id FROM chosen))
+          AND queue = $1 AND state IN ('available', 'retryable') AND scheduled_at <= now()
+          AND depends_on = '{}'
+          FOR UPDATE SKIP LOCKED
         ),
         claimed AS (
           UPDATE shigoto_jobs SET
             state = 'executing', attempted_at = now(), heartbeat_at = now(), attempt = attempt + 1
-          WHERE id IN (SELECT id FROM to_claim)
-          AND state IN ('available', 'retryable')
+          WHERE id = ANY(ARRAY(SELECT id FROM locked))
           RETURNING *
         )
-        SELECT claimed.* FROM claimed JOIN to_claim USING (id)
-        ORDER BY to_claim.rn, claimed.id
+        SELECT claimed.* FROM claimed JOIN chosen USING (id)
+        ORDER BY chosen.rn, claimed.id
         """,
     case query(Pool, SQL, [Queue, Limit]) of
         #{rows := Rows} -> {ok, Rows};
