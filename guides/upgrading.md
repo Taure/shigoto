@@ -2,14 +2,16 @@
 
 ## From 2.0 to 2.1
 
-2.1 adds one index. Nothing changes in a worker or in configuration, and 2.0
-and 2.1 nodes can run side by side.
+2.1 adds an index for claiming on PostgreSQL 18 and later. Nothing changes in
+a worker or in configuration, and 2.0 and 2.1 nodes can run side by side.
+
+### On PostgreSQL 18 and later
 
 `shigoto_migration:up/1` runs on boot as before and takes the schema to
 version 8: `shigoto_jobs_claim_order_idx`, a partial index in the order jobs
 are claimed. A claim then reads the first due jobs of its queue from the index
 and no longer reads and sorts every due one. With 100 000 due jobs in a queue
-a claim took about 40 ms and now takes under 1 ms.
+a claim took about 50 ms and now takes under 1 ms.
 
 - **The build.** The index is built with the jobs table locked, so no node
   claims or inserts until it is done: unnoticed on a small table, longer on
@@ -22,12 +24,28 @@ a claim took about 40 ms and now takes under 1 ms.
 - **The database role.** As for every schema version, run the migration as
   the role that owns the tables. A node whose role may only read and write
   rows starts with its queues held back until the schema is at version 8.
-- **Jobs scheduled for later with a high priority.** Jobs that are not due
-  yet and outrank the due ones come first in the index. PostgreSQL 18 skips
-  them. On 14 to 17 a claim reads past each one: about 5 ms for every 100 000
-  of them, where it took under 1 ms before. A queue of one priority is not
-  affected. If you keep that many high-priority jobs for later next to
-  lower-priority work, give them a queue of their own.
+
+### On PostgreSQL 14 to 17
+
+Nothing to do. A schema at version 7 is current on these servers: the
+migration runs nothing and locks nothing.
+
+The index is not built there because it has a cost before PostgreSQL 18. Jobs
+that are not due yet are in it as well, and a claim that finds fewer due jobs
+than it asks for reads past each of them. That is every claim of a queue that
+keeps up with its work: about 6 ms for every 100 000 jobs scheduled for later,
+against 0.2 ms without the index. PostgreSQL 18 skips them.
+
+If your queues fall far behind and hold few jobs for later, the index helps on
+these servers too, and you can build it yourself with the
+`CREATE INDEX CONCURRENTLY` statement in `shigoto_migration:up/1`. Claims use
+it and a later migration leaves it in place. `DROP INDEX CONCURRENTLY` takes it
+away again.
+
+When you move the database to PostgreSQL 18, a schema at version 7 gets the
+index at the next boot of a node. One that a new install on an older server
+already recorded as version 8 gets it with the next schema version, or from
+that statement.
 
 ## From 1.11 to 2.0
 

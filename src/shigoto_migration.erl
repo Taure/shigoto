@@ -15,6 +15,10 @@ Migrations are idempotent and safe to run multiple times.
 %% raising this.
 -define(SCHEMA_VERSION, 8).
 -define(CLAIM_ORDER_INDEX, ~"shigoto_jobs_claim_order_idx").
+%% The first `server_version_num` that is given version 8's index: PostgreSQL
+%% 18 skips the jobs in it that are not due yet, an older server reads past
+%% every one of them.
+-define(SKIPS_FROM, 180000).
 %% The indexes versions 7 and 8 build, which an operator may have built first.
 -define(BUILT_INDEXES, [
     ~"shigoto_jobs_claimable_idx",
@@ -38,16 +42,16 @@ shigoto during a rolling deploy) is left alone: no DDL runs and no table lock is
 taken, so a running system is not blocked. A comment that is not `shigoto <N>`
 (with `N` a positive number of at most 9 digits) counts as no version, and is
 overwritten. A schema with no comment at all that already has what the newest
-versions add (the `on_dependency_failure` column and a valid
-`shigoto_jobs_claim_order_idx`) is also current: `up/1` logs
+versions add (the `on_dependency_failure` column and, on PostgreSQL 18 or later,
+a valid `shigoto_jobs_claim_order_idx`) is also current: `up/1` logs
 `shigoto_schema_unstamped` once and answers `ok` without DDL, so a role that may
 only read and write rows can run it. Run `up/1` once as the table owner to
-record the version. A schema with no comment that lacks either is migrated like
-any older one, which takes the table owner; one migrated by shigoto 1.9.x is
-such a schema.
+record the version. A schema with no comment that lacks one of them is migrated
+like any older one, which takes the table owner; one migrated by shigoto 1.9.x
+is such a schema.
 
-Version 8 adds one partial index, in the order `shigoto_repo:claim_jobs/3`
-takes jobs and over the jobs it can take:
+Version 8 adds one partial index, on PostgreSQL 18 and later only, in the order
+`shigoto_repo:claim_jobs/3` takes jobs and over the jobs it can take:
 
 ```sql
 CREATE INDEX shigoto_jobs_claim_order_idx
@@ -57,18 +61,10 @@ CREATE INDEX shigoto_jobs_claim_order_idx
 
 A claim then reads the first due jobs of its queue from the index. Without it
 every claim reads and sorts all the due jobs of the queue, which is what takes
-time with many thousands of them waiting. `shigoto_jobs_claimable_idx` stays:
-PostgreSQL uses it for a queue whose jobs are mostly not due yet.
-
-What the index costs: jobs that are not due yet and have a higher `priority`
-than the due ones come first in it. PostgreSQL 18 skips them. Before 18 a claim
-reads past each one, about 5 ms for every 100 000 of them, where it took under
-1 ms without the index. Jobs of one priority are not affected, since the due
-ones come first among them. A queue that holds that many high-priority jobs for
-later next to lower-priority work is better split in two.
-
-The index is built like those of version 7 below, with `shigoto_jobs` locked
-for one read of the whole table, and can be built first in the same way:
+time with many thousands of them waiting: about 50 ms a claim with 100 000 due
+jobs, under 1 ms with the index. It is built like the indexes of version 7
+below, with `shigoto_jobs` locked for one read of the whole table, and can be
+built first in the same way:
 
 ```sql
 CREATE INDEX CONCURRENTLY IF NOT EXISTS shigoto_jobs_claim_order_idx
@@ -78,6 +74,20 @@ CREATE INDEX CONCURRENTLY IF NOT EXISTS shigoto_jobs_claim_order_idx
 
 Nothing but the index changes, so nodes on version 7 keep working against a
 version 8 schema and claim through the index as well.
+
+Before PostgreSQL 18 the migration does not build the index, and a schema at
+version 7 is current there: nothing runs and nothing is locked. The index has a
+cost on those servers. Jobs that are not due yet are in it too, and a claim that
+finds fewer due jobs than it asks for, which is every claim of a queue that
+keeps up, reads past each of them: about 6 ms for every 100 000, against 0.2 ms
+without the index. PostgreSQL 18 skips them. An operator whose queues fall far
+behind and hold few jobs for later can still build it with the statement above:
+the migration leaves it in place and claims use it.
+
+A database moved to PostgreSQL 18 with its schema at version 7 is migrated at
+the next boot. One that was already at version 8, from a new install on an
+older server, gets the index with the next schema version or from the statement
+above.
 
 Version 7 adds three partial indexes, drops the claim index the first of them
 replaces, and adds the nullable `shigoto_jobs.on_dependency_failure` column.
@@ -203,13 +213,16 @@ version_statement() ->
 current(Pool) ->
     SQL =
         ~"""
-        SELECT obj_description(c.oid, 'pg_class') AS version
+        SELECT obj_description(c.oid, 'pg_class') AS version,
+               current_setting('server_version_num')::int AS server
         FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
         WHERE c.relname = 'shigoto_jobs' AND n.nspname = current_schema()
         """,
     case shigoto_db:query(Pool, SQL, []) of
-        #{rows := [#{version := Version}]} when is_binary(Version) ->
-            recorded(Version) >= ?SCHEMA_VERSION;
+        #{rows := [#{version := Version, server := Server}]} when
+            is_binary(Version), is_integer(Server)
+        ->
+            recorded(Version) >= needed(Server);
         #{rows := [#{version := _Null}]} ->
             unstamped(Pool);
         #{rows := []} ->
@@ -218,12 +231,19 @@ current(Pool) ->
             throw({?MODULE, Reason})
     end.
 
+%% Version 8 is nothing on a server before PostgreSQL 18, so version 7 is
+%% current there and a node whose role may only read and write rows starts
+%% without anyone having migrated. This clause goes with version 9.
+-spec needed(integer()) -> pos_integer().
+needed(Server) when Server < ?SKIPS_FROM -> ?SCHEMA_VERSION - 1;
+needed(_Server) -> ?SCHEMA_VERSION.
+
 %% A schema whose version comment was removed has none. When it already has
 %% what the newest versions add it is current: a DML-only role could not record
 %% the version anyway, and would otherwise never get past boot. Version 7 is
 %% known by its column, not by its indexes, which may have been built by hand
 %% ahead of the migration. Version 8 is only an index, so with the column in
-%% place that index, valid, is all of it.
+%% place that index, valid, is all of it, and before PostgreSQL 18 nothing is.
 unstamped(Pool) ->
     SQL =
         ~"""
@@ -231,15 +251,18 @@ unstamped(Pool) ->
             SELECT 1 FROM information_schema.columns
             WHERE table_schema = current_schema() AND table_name = 'shigoto_jobs'
             AND column_name = 'on_dependency_failure'
-        ) AND EXISTS (
-            SELECT 1
-            FROM pg_index i
-            JOIN pg_class c ON c.oid = i.indexrelid
-            JOIN pg_namespace n ON n.oid = c.relnamespace
-            WHERE n.nspname = current_schema() AND c.relname = $1 AND i.indisvalid
+        ) AND (
+            current_setting('server_version_num')::int < $2::int
+            OR EXISTS (
+                SELECT 1
+                FROM pg_index i
+                JOIN pg_class c ON c.oid = i.indexrelid
+                JOIN pg_namespace n ON n.oid = c.relnamespace
+                WHERE n.nspname = current_schema() AND c.relname = $1 AND i.indisvalid
+            )
         ) AS found
         """,
-    case shigoto_db:query(Pool, SQL, [?CLAIM_ORDER_INDEX]) of
+    case shigoto_db:query(Pool, SQL, [?CLAIM_ORDER_INDEX, ?SKIPS_FROM]) of
         #{rows := [#{found := true}]} ->
             warn_unstamped_once(Pool),
             true;
@@ -584,12 +607,17 @@ v8_statements() ->
         %% claim reads the first due jobs of its queue and sorts nothing.
         %% `depends_on = '{}'` is in the predicate because a claim could
         %% otherwise only tell a waiting job apart by reading its row.
-        %% shigoto_jobs_claimable_idx stays for a queue whose jobs are mostly
-        %% not due yet: this index is read past every such job that outranks
-        %% the due ones.
-        ~"""
-        CREATE INDEX IF NOT EXISTS shigoto_jobs_claim_order_idx
-        ON shigoto_jobs (queue, priority DESC, scheduled_at, id)
-        WHERE state IN ('available', 'retryable') AND depends_on = '{}'
-        """
+        %% Not before PostgreSQL 18: jobs not yet due are in the index as well,
+        %% and only a skip scan gets a claim past them without reading each.
+        iolist_to_binary([
+            ~"DO $$ BEGIN IF current_setting('server_version_num')::int >= ",
+            integer_to_binary(?SKIPS_FROM),
+            ~"""
+             THEN
+              CREATE INDEX IF NOT EXISTS shigoto_jobs_claim_order_idx
+              ON shigoto_jobs (queue, priority DESC, scheduled_at, id)
+              WHERE state IN ('available', 'retryable') AND depends_on = '{}';
+            END IF; END $$
+            """
+        ])
     ].

@@ -212,8 +212,8 @@ of stalling job claims behind it. Retry it, or run migrations from one node at
 a quiet moment.
 
 Upgrading from shigoto 1.9.x, whose schema carries no version comment: when the
-tables already have the newest columns and `shigoto_jobs_claim_order_idx`,
-`up/1` treats the schema as current, logs `shigoto_schema_unstamped` once and
+tables already have the newest columns (and, on PostgreSQL 18 or later,
+`shigoto_jobs_claim_order_idx`), `up/1` treats the schema as current, logs `shigoto_schema_unstamped` once and
 runs no DDL, so an application role that may only read and write rows still
 boots with its queues. Run `shigoto_migration:up/1` once as the table owner to
 record the version.

@@ -592,19 +592,40 @@ test_claim_takes_equal_jobs_oldest_first(_Config) ->
     {ok, Last} = shigoto_repo:claim_jobs(?POOL, ~"default", 2),
     ?assertEqual(Ids, [Id || #{id := Id} <- Together ++ Last]).
 
-%% PostgreSQL scans and sorts the few rows of a test, so it is told not to
-%% where an index can do the work. What is left to check is that one can: the
-%% locking select reads the claim order index and hands its rows to the lock
-%% as they come, with no sort in between.
+%% The index is built from PostgreSQL 18 on, and by hand before that, so the
+%% statement has to fit it on every server: built here where the migration
+%% left it out. PostgreSQL scans and sorts the few rows of a test, so it is
+%% told not to where an index can do the work. What is left to check is that
+%% one can: the locking select reads the claim order index and hands its rows
+%% to the lock as they come, with no sort in between.
 test_claim_reads_the_claim_order_index(_Config) ->
-    _ = [queued(#{priority => Priority}) || Priority <- [0, 5, 10]],
-    ?assertNotEqual(
-        nomatch,
-        binary:match(
-            read_under_the_lock(claim_plan()),
-            ~"Index Scan using shigoto_jobs_claim_order_idx"
+    #{rows := [#{built := Built}]} = shigoto_db:query(
+        ?POOL, ~"SELECT to_regclass('shigoto_jobs_claim_order_idx') IS NOT NULL AS built", []
+    ),
+    #{} = shigoto_db:query(
+        ?POOL,
+        ~"""
+        CREATE INDEX IF NOT EXISTS shigoto_jobs_claim_order_idx
+        ON shigoto_jobs (queue, priority DESC, scheduled_at, id)
+        WHERE state IN ('available', 'retryable') AND depends_on = '{}'
+        """,
+        []
+    ),
+    try
+        _ = [queued(#{priority => Priority}) || Priority <- [0, 5, 10]],
+        ?assertNotEqual(
+            nomatch,
+            binary:match(
+                read_under_the_lock(claim_plan()),
+                ~"Index Scan using shigoto_jobs_claim_order_idx"
+            )
         )
-    ).
+    after
+        case Built of
+            true -> ok;
+            false -> #{} = shigoto_db:query(?POOL, ~"DROP INDEX shigoto_jobs_claim_order_idx", [])
+        end
+    end.
 
 claim_plan() ->
     shigoto_db:transaction(?POOL, fun() ->
