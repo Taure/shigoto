@@ -15,10 +15,12 @@ the pull request. CI fails a pull request whose file differs.
 ### Features
 
 - Claim through an index in claim order
+- Build the claim order index on PostgreSQL 18 and later only
 
 ### Testing
 
 - Claims from a queue of 100 000 jobs
+- Claims from an idle queue of scheduled jobs
 
 ## [2.0.4] - 2026-12-18
 
