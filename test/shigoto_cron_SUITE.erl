@@ -29,6 +29,7 @@
     cron_warns_once_per_skipped_entry/1,
     cron_skips_a_malformed_entry/1,
     cron_skips_a_worker_whose_defaults_overflow/1,
+    cron_skips_a_worker_whose_priority_is_out_of_range/1,
     cron_reports_a_failed_pass/1,
     cron_pass_refuses_an_open_transaction/1,
     cron_warns_when_its_lock_is_held_elsewhere/1,
@@ -58,6 +59,7 @@ all() ->
         cron_warns_once_per_skipped_entry,
         cron_skips_a_malformed_entry,
         cron_skips_a_worker_whose_defaults_overflow,
+        cron_skips_a_worker_whose_priority_is_out_of_range,
         cron_reports_a_failed_pass,
         cron_pass_refuses_an_open_transaction,
         cron_warns_when_its_lock_is_held_elsewhere,
@@ -69,7 +71,7 @@ all() ->
     ].
 
 %% The cases that store something encrypted run once with each
-%% `encryption_write_format`: `v1`, the default, and `v2`.
+%% `encryption_write_format`: `v1` and `v2`.
 groups() ->
     [{frames_v1, [], encrypting()}, {frames_v2, [], encrypting()}].
 
@@ -414,6 +416,33 @@ cron_skips_a_worker_whose_defaults_overflow(_Config) ->
         end
     after
         telemetry:detach(skipped)
+    end,
+    ?assertMatch([#{worker := ~"shigoto_test_worker"}], jobs()),
+    ?assertMatch([#{name := ~"good"}], cron_rows()).
+
+cron_skips_a_worker_whose_priority_is_out_of_range(_Config) ->
+    set_cron([
+        {~"good", ~"* * * * *", shigoto_test_worker, #{}},
+        {~"urgent", ~"* * * * *", shigoto_urgent_worker, #{}}
+    ]),
+    Self = self(),
+    ok = telemetry:attach(
+        urgent,
+        [shigoto, cron, skipped],
+        fun(_Event, _Measurements, Metadata, _HandlerConfig) -> Self ! {skipped, Metadata} end,
+        undefined
+    ),
+    try
+        ok = shigoto_cron:schedule_once(),
+        receive
+            {skipped, Metadata} ->
+                ?assertMatch(
+                    #{name := ~"urgent", reason := {invalid_worker_defaults, [priority]}}, Metadata
+                )
+        after 2000 -> ct:fail(no_skipped_telemetry)
+        end
+    after
+        telemetry:detach(urgent)
     end,
     ?assertMatch([#{worker := ~"shigoto_test_worker"}], jobs()),
     ?assertMatch([#{name := ~"good"}], cron_rows()).

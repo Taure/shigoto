@@ -109,7 +109,7 @@ build_test_job(Worker, Args, Opts) ->
         args => Args,
         attempt => maps:get(attempt, Opts, 1),
         max_attempts => maps:get(max_attempts, Opts, worker_default(Worker, max_attempts, 3)),
-        priority => maps:get(priority, Opts, 0),
+        priority => maps:get(priority, Opts, worker_default(Worker, priority, 0)),
         tags => maps:get(tags, Opts, []),
         meta => maps:get(meta, Opts, #{})
     },
@@ -123,18 +123,31 @@ build_test_job(Worker, Args, Opts) ->
 %%----------------------------------------------------------------------
 
 -doc false.
--spec handle_insert(map(), inline | manual) -> {ok, map()}.
-handle_insert(JobParams, inline) ->
-    run_inline(JobParams);
-handle_insert(JobParams, manual) ->
-    {ok, capture(JobParams)}.
+-spec handle_insert(map(), inline | manual) -> {ok, map()} | {error, term()}.
+handle_insert(JobParams, Mode) ->
+    case shigoto_job:priority(priority(JobParams)) of
+        ok when Mode =:= inline -> run_inline(JobParams);
+        ok -> {ok, capture(JobParams)};
+        {error, _} = Invalid -> Invalid
+    end.
 
 -doc false.
--spec handle_insert_all([map()], inline | manual) -> {ok, [map()]}.
-handle_insert_all(JobParamsList, inline) ->
+-spec handle_insert_all([map()], inline | manual) -> {ok, [map()]} | {error, term()}.
+handle_insert_all(JobParamsList, Mode) ->
+    case
+        [Invalid || P <- JobParamsList, {error, _} = Invalid <- [shigoto_job:priority(priority(P))]]
+    of
+        [] -> inserted_all(JobParamsList, Mode);
+        [Invalid | _] -> Invalid
+    end.
+
+inserted_all(JobParamsList, inline) ->
     {ok, [element(2, run_inline(P)) || P <- JobParamsList]};
-handle_insert_all(JobParamsList, manual) ->
+inserted_all(JobParamsList, manual) ->
     {ok, [capture(P) || P <- JobParamsList]}.
+
+priority(#{priority := Priority}) -> Priority;
+priority(JobParams) -> worker_default(param_worker(JobParams), priority, 0).
 
 run_inline(JobParams) ->
     Worker = param_worker(JobParams),
@@ -197,7 +210,7 @@ job_from_params(JobParams, Attempt) ->
         worker => atom_to_binary(Worker, utf8),
         queue => maps:get(queue, JobParams, worker_default(Worker, queue, ~"default")),
         args => maps:get(args, JobParams, #{}),
-        priority => maps:get(priority, JobParams, 0),
+        priority => priority(JobParams),
         max_attempts => maps:get(max_attempts, JobParams, worker_default(Worker, max_attempts, 3)),
         attempt => Attempt,
         tags => maps:get(tags, JobParams, worker_default(Worker, tags, []))

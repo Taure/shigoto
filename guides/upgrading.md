@@ -1,5 +1,71 @@
 # Upgrading
 
+## From 2.1 to 3.0
+
+3.0 needs PostgreSQL 15 or later. PostgreSQL 14 reached its end of life on
+12 November 2026 and is no longer tested; move to a supported server before
+or with this upgrade. Nothing in the schema changes.
+
+With an encryption key configured, 3.0 writes `v2` frames unless
+`{encryption_write_format, v1}` is set; 2.1 writes `v1` unless told otherwise.
+1.11 and later read both, so from 1.11 a rolling upgrade, and a rollback to
+2.1, need no setting. While a node on 1.10 or earlier can claim jobs, set
+`{encryption_write_format, v1}`.
+
+3.0 does not start when the write format is not in
+`encryption_read_formats`, or when it is not set and either
+`require_encrypted` is set or `encryption_read_formats` leaves `v1` out
+(`{shigoto_config, {invalid, encryption_write_format, Reason}}`). What
+`require_encrypted` refuses follows the format: with `v1` plaintext args and
+meta, as 2.1 with its default; with `v2` plaintext results and batch callback
+args as well. A 2.1 node with `require_encrypted` and no write format writes
+`v1`: set `{encryption_write_format, v1}` to keep that, and move to `v2` as
+[Upgrading encryption](encryption.md#upgrading-encryption) describes. Keep
+the setting: a node rolled back to 2.1 writes `v1` unless told otherwise.
+
+Restart nodes into 3.0 rather than upgrade a running release: the boot
+checks above run only at start. Changed while the application runs, a write
+format left to the default is `v2` for `require_encrypted` as well, so a node
+with `require_encrypted` refuses the plaintext results 2.1 wrote.
+
+Changed while the application runs to a format the node does not read, an
+insert raises `{shigoto_crypto, {format_not_read, Format}}` in its caller and
+a job that completes fails its attempt with `{format_not_read, Format}`, after
+`perform/1` has run.
+
+Run `shigoto:reencrypt()` from a 3.0 node once no 2.1 node is left: run on
+2.1 it writes `v2` results and callback args back in the clear. See
+[Upgrading encryption](encryption.md#upgrading-encryption).
+
+`shigoto_crypto:decrypt/1` opens `v1` frames only. Read
+jobs with `shigoto:get_job/1`.
+
+A job's `priority` is an integer from -100 to 100. An insert with another
+value, set on the job or answered by the worker's `priority/0`, answers
+`{error, {invalid_priority, Priority}}` and inserts nothing, in the testing
+modes as well. A cron entry whose worker answers one is skipped, as an entry
+with an invalid `queue/0` is. Jobs already stored keep their priority and are
+claimed as before.
+
+A batch whose callback worker answers one is not settled: it stays `active`
+and `shigoto_batch_callback_unrunnable` is logged, as for a callback worker a
+node does not have, until the worker is fixed.
+
+Before you upgrade, look for priorities outside the range in your code
+(`priority() ->` in workers, `priority =>` in inserts) and in the database:
+
+```sql
+SELECT DISTINCT worker, priority FROM shigoto_jobs WHERE priority NOT BETWEEN -100 AND 100;
+SELECT name, worker, priority FROM shigoto_cron WHERE priority NOT BETWEEN -100 AND 100;
+```
+
+The jobs table only holds the jobs kept by pruning, so a worker that has not
+run lately is found in the code, not there. 2.1 nodes keep inserting what
+they are given while the upgrade rolls out, so look again once the last of
+them is gone. In the testing modes and `perform_job/2,3`, a job that sets no
+priority now has its worker's `priority/0`, not 0. Nothing else changes, and
+2.1 and 3.0 nodes can run side by side.
+
 ## From 2.0 to 2.1
 
 2.1 adds an index for claiming on PostgreSQL 18 and later. Nothing changes in
@@ -108,9 +174,10 @@ things in. Nothing here needs a change in a worker.
 
 ### Before you deploy
 
-1. **Encryption.** Nothing to set. With a key configured this release writes
-   what 1.10 writes (`v1`) and reads both formats, so 1.10 nodes can run beside
-   it and a rollback to 1.10 loses nothing. The stronger `v2` format is opt-in,
+1. **Encryption.** With a key configured, set `{encryption_write_format, v1}`
+   before you deploy. This release writes `v2` by default, which 1.10 cannot
+   read: with `v1` it writes what 1.10 writes and reads both formats, so 1.10
+   nodes can run beside it and a rollback to 1.10 loses nothing. `v2` comes
    after the upgrade: step 6.
 2. **Workers.** Set `workers` to the list of your worker, batch callback and
    cron worker modules. It is optional in 1.x and required from 2.0.
@@ -147,7 +214,9 @@ things in. Nothing here needs a change in a worker.
 ### After every node is upgraded
 
 6. With a key configured, set `{encryption_write_format, v2}` on every node,
-   once every node runs this release and you will not roll back to 1.10. See
+   once every node runs this release and you will not roll back to 1.10.
+   With `require_encrypted`, set it to `false` until step 8: under `v2` it
+   refuses the plaintext results `v1` wrote, until step 7 seals them. See
    [Encryption](encryption.md#upgrading-encryption) for what `v2` adds and why
    it must wait.
 7. Run `shigoto:reencrypt()` once. It rewrites jobs, archived jobs and batches
@@ -156,7 +225,8 @@ things in. Nothing here needs a change in a worker.
    job the list of jobs it waits for (`_shigoto_deps` in its `meta`). It is
    safe while queues run and can be run again.
 8. When it reports `failed => 0` and `skipped => 0`, set
-   `{encryption_read_formats, [v2]}` and `{require_encrypted, true}`.
+   `{encryption_read_formats, [v2]}` and `{require_encrypted, true}`, and keep
+   `{encryption_write_format, v2}`: neither starts without it.
 9. Only then remove an old key from `encryption_keys`.
 
 The steps for encryption are described in full in
@@ -217,7 +287,7 @@ Dependencies and batches:
 |---|---|---|
 | A dependency that is discarded or cancelled | its dependents ran; after `cancel_by/1` they waited for ever | each dependent runs, is cancelled or is discarded, by `on_dependency_failure` (default `run`), whichever way the dependency ended |
 | Retrying a job that was cancelled or discarded for a failed dependency | | it waits on that dependency again, and follows it again if it is still failed. See [Job Dependencies](dependencies.md#retrying) |
-| The `meta` of a job with `depends_on`, with an encryption key | as given | also holds `_shigoto_deps`, the ids it was inserted to wait for. With `require_encrypted` and `v2`, a job without that list is handed no result and fails with `decrypt_failed`: run `shigoto:reencrypt()` first (step 7), which adds it |
+| The `meta` of a job with `depends_on`, with an encryption key | as given | also holds `_shigoto_deps`, the ids it was inserted to wait for. With `require_encrypted` and `v2` set, a job without that list is handed no result and fails with `decrypt_failed`: run `shigoto:reencrypt()` first (step 7), which adds it |
 | `new_batch/1` with `_batch_event` or a `_shigoto` key in `callback_args` | stored; the callback of a completed batch saw `_batch_event => discard` | refused: `{error, {reserved_key, callback_args, Key}}`. A batch stored that way no longer hands a completed callback the key |
 | A cancelled job in a batch | held the batch open | counts as ended; the callback gets `_batch_event => discard` |
 | Retrying a discarded job of a batch | the batch could finish one job early | the job is counted again when it ends |

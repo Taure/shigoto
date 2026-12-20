@@ -257,6 +257,24 @@ every_setting_is_checked_before_anything_starts() ->
         {error, {shigoto_config, {invalid, load_shedding, not_a_map}}}, shigoto_config:check()
     ),
     application:unset_env(shigoto, load_shedding),
+    application:set_env(shigoto, encryption_read_formats, [v1]),
+    ?assertEqual(
+        {error, {shigoto_config, {invalid, encryption_write_format, {not_read, v2}}}},
+        shigoto_config:check()
+    ),
+    application:set_env(shigoto, encryption_write_format, v1),
+    ?assertEqual(ok, shigoto_config:check()),
+    application:set_env(shigoto, encryption_read_formats, [v2]),
+    application:unset_env(shigoto, encryption_write_format),
+    ?assertEqual(
+        {error,
+            {shigoto_config, {invalid, encryption_write_format, {unset, encryption_read_formats}}}},
+        shigoto_config:check()
+    ),
+    application:set_env(shigoto, encryption_write_format, v2),
+    ?assertEqual(ok, shigoto_config:check()),
+    application:unset_env(shigoto, encryption_read_formats),
+    application:unset_env(shigoto, encryption_write_format),
     application:unset_env(shigoto, pool),
     ?assertEqual({error, {shigoto_config, {invalid, pool, undefined}}}, shigoto_config:check()).
 
@@ -323,7 +341,7 @@ every_default_is_the_documented_one() ->
     ?assertEqual(run, shigoto_config:on_dependency_failure()),
     ?assertEqual(undefined, shigoto_config:load_shedding()),
     ?assertEqual(undefined, shigoto_config:propagator()),
-    ?assertEqual(v1, shigoto_config:encryption_write_format()),
+    ?assertEqual(v2, shigoto_config:encryption_write_format()),
     ?assertEqual([v1, v2], shigoto_config:encryption_read_formats()),
     ?assertEqual(false, shigoto_config:require_encrypted()),
     ?assertEqual([], shigoto_config:workers()),
@@ -468,7 +486,18 @@ requiring_encryption_needs_a_key() ->
         shigoto_config:check()
     ),
     application:set_env(shigoto, encryption_keys, [crypto:strong_rand_bytes(32)]),
-    ?assertEqual(ok, shigoto_config:check()),
+    ?assertEqual(
+        {error, {shigoto_config, {invalid, encryption_write_format, {unset, require_encrypted}}}},
+        shigoto_config:check()
+    ),
+    [
+        begin
+            application:set_env(shigoto, encryption_write_format, Format),
+            ?assertEqual(ok, shigoto_config:check())
+        end
+     || Format <- [v1, v2]
+    ],
+    application:unset_env(shigoto, encryption_write_format),
     application:unset_env(shigoto, encryption_keys),
     application:set_env(shigoto, require_encrypted, false),
     ?assertEqual(ok, shigoto_config:check()).

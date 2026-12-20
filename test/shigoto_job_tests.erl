@@ -378,3 +378,18 @@ set(Env) ->
      || Key := Value <- maps:merge(#{workers => shigoto_test_workers:all()}, Env)
     ],
     ok.
+
+priority_test() ->
+    [?assertEqual(ok, shigoto_job:priority(P)) || P <- [-100, -1, 0, 1, 100]],
+    [
+        ?assertEqual({error, {invalid_priority, P}}, shigoto_job:priority(P))
+     || P <- [-101, 101, 1.0, undefined, 1 bsl 62, -(1 bsl 63), (1 bsl 63) - 1]
+    ],
+    [
+        ?assertEqual({error, {invalid_priority, out_of_range}}, shigoto_job:priority(P))
+     || P <- [1 bsl 63, -(1 bsl 63) - 1, 1 bsl 70, -(1 bsl 70)]
+    ],
+    [
+        ?assertEqual({error, {invalid_priority, not_an_integer}}, shigoto_job:priority(P))
+     || P <- [~"1", binary:copy(~"A", 1000), [1], #{}]
+    ].

@@ -32,7 +32,7 @@ Workers can declare defaults via optional callbacks:
 
 - `max_attempts/0` — Maximum retry attempts (default: 3)
 - `queue/0` — Default queue name (default: `<<\"default\">>`)
-- `priority/0` — Default priority (default: 0)
+- `priority/0` — Default priority, from -100 to 100 (default: 0)
 - `timeout/0` — Execution timeout in ms (default: 300000 / 5 min)
 - `unique/0` — Uniqueness constraints (see below)
 - `tags/0` — Default tags for this worker
@@ -104,7 +104,7 @@ unique() -> #{keys => [worker, args], period => 300}.
     ok | {ok, Result :: term()} | {error, term()} | {snooze, pos_integer()}.
 -callback max_attempts() -> pos_integer().
 -callback queue() -> binary().
--callback priority() -> integer().
+-callback priority() -> -100..100.
 -callback timeout() -> pos_integer().
 -callback unique() -> unique_opts().
 -callback tags() -> [binary()].

@@ -308,23 +308,25 @@ propagator() ->
     end.
 
 -doc """
-The frame `m:shigoto_crypto` writes: `v1` (the default) or `v2`.
+The frame `m:shigoto_crypto` writes: `v2` (the default) or `v1`.
 
-`v1` is what releases up to 1.10 write and is all they can read, so with the
-default a 1.10 node can run what this release writes: nodes can be upgraded
-one at a time and a rollback to 1.10 loses nothing. `v2` binds a ciphertext to
-its column and worker and also encrypts results and batch callback args.
+`v2` binds a ciphertext to its column and worker and also encrypts results and
+batch callback args. Every release from 1.11 reads it. `v1` is what releases up
+to 1.10 write and is all they can read: set it while a node on 1.10 or earlier
+can still claim jobs, and remove it once none can. A 1.10 node cannot open a
+`v2` frame: it hands the stored string to `perform/1`, the attempt fails, and
+after `max_attempts` the job is discarded.
 
-Set `v2` only once every node runs this release and you will not go back to
-1.10. A 1.10 node cannot open a `v2` frame: it hands the stored string to
-`perform/1`, the attempt fails, and after `max_attempts` the job is discarded.
-`v2` is planned to become the default in a later release. Both formats are
-read whichever is written. See the
+The format written must be one `encryption_read_formats` reads. It must be
+set, not left to the default, when `encryption_read_formats` leaves `v1` out,
+since a node rolled back to 2.1, which writes `v1` by default, would write what
+it refuses, and when `require_encrypted` is set, since what that refuses
+follows it. Otherwise the application does not start. See the
 [Encryption](encryption.md#upgrading-encryption) guide for the steps.
 """.
 -spec encryption_write_format() -> v1 | v2.
 encryption_write_format() ->
-    case application:get_env(shigoto, encryption_write_format, v1) of
+    case application:get_env(shigoto, encryption_write_format, v2) of
         Format when Format =:= v1; Format =:= v2 -> Format;
         Other -> error({shigoto_config, {invalid, encryption_write_format, Other}})
     end.
@@ -342,9 +344,10 @@ encryption_read_formats() ->
     end.
 
 -doc """
-Whether a plaintext value in a column this installation encrypts fails the job
-instead of being run. Default: `false`. It needs a key: with `true` and no
-`encryption_key` or `encryption_keys` the application does not start.
+Whether a plaintext value fails the job instead of being run: args, meta and
+cron args, and with `encryption_write_format` `v2` results and batch callback
+args. Default: `false`. It needs a key and a stated `encryption_write_format`:
+with `true` and either missing the application does not start.
 
 The boot accepts `true` and `false` only. Changed while the application runs,
 only `false` turns it off: any other value is read as `true`.
@@ -475,7 +478,11 @@ zero or negative, a name that is not one of the choices. `Value` is what was
 configured, except where that could be a secret: an encryption key is
 described by its position and what is wrong with it, a `notifier` that is not
 a map as `not_a_map`. `require_encrypted` without a key is refused as
-`{invalid, require_encrypted, no_encryption_key}`.
+`{invalid, require_encrypted, no_encryption_key}`. The write format is
+refused as `{invalid, encryption_write_format, Reason}`: `{not_read, Format}`
+when `encryption_read_formats` leaves it out, and `{unset, require_encrypted}`
+or `{unset, encryption_read_formats}` when it is left to the default while
+`require_encrypted` is set or the read formats leave out `v1`.
 
 A `notifier` minato would not connect with is refused by the key that is
 wrong, never its value: `{invalid, notifier, {invalid_option, Key}}`, such as
@@ -514,10 +521,18 @@ check() ->
         _ = archive_after_days(),
         _ = on_dependency_failure(),
         ok = checked(shigoto_crypto:check_keys()),
-        _ = encryption_write_format(),
         ok = checked(read_formats_checked(setting(encryption_read_formats, [v1, v2]))),
+        ok = checked(readable(encryption_write_format(), encryption_read_formats())),
         ok = checked(boolean_checked(require_encrypted, setting(require_encrypted, false))),
         ok = checked(required_has_a_key(require_encrypted(), shigoto_crypto:is_enabled())),
+        ok = checked(
+            stated_without_v1(
+                encryption_read_formats(), setting(encryption_write_format, undefined)
+            )
+        ),
+        ok = checked(
+            required_format_stated(require_encrypted(), setting(encryption_write_format, undefined))
+        ),
         ok = checked(workers_checked(setting(workers, undefined))),
         ok = checked(runs_what_it_claims(workers(), queues() ++ fanout_queues())),
         _ = instance(),
@@ -575,6 +590,30 @@ read_formats_checked(Formats) when is_list(Formats), Formats =/= [] ->
     end;
 read_formats_checked(Formats) ->
     {error, {invalid, encryption_read_formats, Formats}}.
+
+%% A node that reads no v1 and is rolled back to 2.1 writes v1 by default, and
+%% fails every job it inserts. A stated format is carried back with its config.
+stated_without_v1(Formats, undefined) ->
+    case lists:member(v1, Formats) of
+        true -> ok;
+        false -> {error, {invalid, encryption_write_format, {unset, encryption_read_formats}}}
+    end;
+stated_without_v1(_Formats, _Stated) ->
+    ok.
+
+%% What `require_encrypted` refuses follows the write format, whose default
+%% changed in 3.0: it is chosen, not inherited.
+required_format_stated(true, undefined) ->
+    {error, {invalid, encryption_write_format, {unset, require_encrypted}}};
+required_format_stated(_Required, _Stated) ->
+    ok.
+
+%% A node that writes a frame it does not read fails every job it inserts.
+readable(Format, Formats) ->
+    case lists:member(Format, Formats) of
+        true -> ok;
+        false -> {error, {invalid, encryption_write_format, {not_read, Format}}}
+    end.
 
 boolean_checked(_Setting, Value) when is_boolean(Value) -> ok;
 boolean_checked(Setting, Value) -> {error, {invalid, Setting, Value}}.

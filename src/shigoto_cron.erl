@@ -156,6 +156,8 @@ loggable({shigoto_cron, _} = Reason) ->
     Reason;
 loggable({shigoto_db, _} = Reason) ->
     Reason;
+loggable({shigoto_crypto, {format_not_read, _}} = Reason) ->
+    Reason;
 loggable(Reason) when is_atom(Reason) -> Reason;
 loggable(Reason) when is_tuple(Reason), tuple_size(Reason) > 0, is_atom(element(1, Reason)) ->
     element(1, Reason);
@@ -311,7 +313,7 @@ schedule_entry(Pool, Entry, LastRuns, Now) ->
     warn_if_ahead(Name, LastRun, Now),
     Minutes = due_minutes(LastRun, Now),
     case lists:any(fun(M) -> shigoto_cron_parser:matches(Expr, to_timezone(M, Tz)) end, Minutes) of
-        true -> insert(Name, Schedule, Worker, Args);
+        true -> insert(Name, Schedule, Worker, Args, Defaults);
         false -> ok
     end,
     stored(
@@ -337,11 +339,11 @@ warn_if_ahead(Name, {_, _} = LastRun, Now) when LastRun > Now ->
 warn_if_ahead(_Name, _LastRun, _Now) ->
     ok.
 
-insert(Name, Schedule, Worker, Args) ->
+insert(Name, Schedule, Worker, Args, Defaults) ->
     shigoto_telemetry:cron_scheduled(Name, Worker, Schedule),
     case
         shigoto:insert(
-            #{worker => Worker, args => Args},
+            Defaults#{worker => Worker, args => Args},
             #{unique => #{keys => [worker, args], period => 60, states => [available, executing]}}
         )
     of
@@ -371,10 +373,12 @@ worker_defaults(Worker) ->
         _:_ -> {error, worker_defaults_failed}
     end.
 
-%% priority and max_attempts are int4 columns.
+%% max_attempts is an int4 column.
 valid_default(queue, Queue) ->
     is_binary(Queue);
-valid_default(_Column, Value) ->
+valid_default(priority, Priority) ->
+    shigoto_job:priority(Priority) =:= ok;
+valid_default(max_attempts, Value) ->
     is_integer(Value) andalso Value >= -2147483648 andalso Value =< 2147483647.
 
 entry_name(Name) when is_binary(Name) -> Name;
