@@ -401,11 +401,14 @@ announced({put_back, Reason, Seconds}, Job, _Duration) ->
 
 -spec recorded(outcome(), map(), atom(), module() | undefined, integer()) ->
     ok | {snooze, pos_integer()} | {error, term()}.
-recorded({completed, Result}, Job, Pool, _Worker, Duration) ->
+recorded({completed, Result}, Job, Pool, Worker, Duration) ->
     case shigoto_repo:complete_job(Pool, Job, Result) of
         ok ->
             _ = shigoto_telemetry:job_completed(Job, Duration),
             ok;
+        {error, {format_not_read, _} = Unsealable} ->
+            %% Failed with its reason and backoff, not left for the rescue.
+            recorded({failed, Unsealable, Unsealable}, Job, Pool, Worker, Duration);
         {error, Reason} ->
             unrecorded(completed, Job, Reason)
     end;

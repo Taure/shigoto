@@ -129,7 +129,8 @@ until that time comes.
 5. Cron jobs follow the same retry, backoff, and pruning rules as regular jobs
 6. Before the pass, each entry is checked: its schedule must parse, its args
    must encode as JSON, and its worker's `queue/0`, `priority/0` and
-   `max_attempts/0` must fit the jobs table (a binary, and int4 integers). An
+   `max_attempts/0` must be values a job can have (a binary, an integer from
+   -100 to 100, and an int4 integer). An
    entry that fails is skipped every pass until it is fixed, and the other
    entries are scheduled as usual. So is an entry that is not a 4- or 5-tuple
    or whose check crashes (a charlist schedule, or a reversed range such as

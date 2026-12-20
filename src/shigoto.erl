@@ -156,8 +156,13 @@ insert(JobParams) ->
 -doc """
 Insert a job with options. Params: worker, args, meta, queue, priority,
 scheduled_at, max_attempts, unique, tags, batch, depends_on,
-on_dependency_failure. `meta` keys that start with `_shigoto` are reserved:
-setting one, other than `_shigoto_carrier`, answers
+on_dependency_failure. `priority` is an integer from -100 to 100, 0 unless the
+job or its worker sets one; another value answers
+`{error, {invalid_priority, Priority}}`, in the testing modes as well, where
+`Priority` is the value when it is an atom, a float or a 64-bit integer,
+`out_of_range` for a larger integer and `not_an_integer` otherwise. `meta` keys
+that start with `_shigoto` are reserved: setting one, other than
+`_shigoto_carrier`, answers
 `{error, {reserved_key, meta, Key}}`.
 
 An insert PostgreSQL refuses answers `{error, {pgsql_error, Fields}}` with
@@ -204,8 +209,9 @@ many a job takes). A call that needs more answers
 `{error, {too_many_unique_locks, Needed, Limit}}` with nothing inserted: split
 the list and insert each part with a call of its own.
 
-A call PostgreSQL refuses answers `{error, {pgsql_error, Fields}}`, cut down
-as `insert/2` cuts it.
+A job `insert/2` would refuse, such as one with an invalid `priority`, refuses
+the whole call with the same error. A call PostgreSQL refuses answers
+`{error, {pgsql_error, Fields}}`, cut down as `insert/2` cuts it.
 """.
 -spec insert_all([map()], map()) -> {ok, [map()]} | {error, term()}.
 insert_all(JobParamsList, Opts) ->
@@ -455,6 +461,10 @@ the meantime is left alone and counted as `skipped`; run it again to pick
 those up. A running job is not affected by its row being rewritten. It can be
 stopped and started again at any point, and running it twice changes nothing
 the second time.
+
+A v2 value is never written back as v1: with `v1` set it is only moved to
+the newest key. Run it from a 3.0 node: a 2.1 node writing v1 puts v2 results
+and callback args back in the clear and unbinds args and meta.
 
 A v1 ciphertext is bound to nothing, so this is also the moment a v1 value
 that was moved between rows gets bound to the row it was moved to. Run it once

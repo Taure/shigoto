@@ -30,6 +30,8 @@
 %% is not affected by its row being rewritten. It can be stopped and started again
 %% at any point, and running it twice changes nothing the second time.
 %%
+%% A v2 value is never written back as v1 (`shigoto_crypto:reseal/2`).
+%%
 %% A v1 ciphertext is bound to nothing, so this is also the moment a v1 value
 %% that was moved between rows gets bound to the row it was moved to. Run it soon
 %% after the upgrade, then drop `v1` from `encryption_read_formats`.
@@ -174,8 +176,10 @@ meta_change(#{meta := Stored, depends_on := DependsOn} = Job, Worker) when
      || Id <- lists:usort(DependsOn ++ given(maps:get(deps_results, Job, null))), is_integer(Id)
     ],
     case listed(Stored, Worker, Waited) of
-        {ok, Listed} -> [{~"meta", Stored, shigoto_crypto:seal(Listed, {meta, Worker})}];
-        unchanged -> change(~"meta", Stored, {meta, Worker})
+        {ok, Listed} ->
+            [{~"meta", Stored, shigoto_crypto:sealed_as(Stored, Listed, {meta, Worker})}];
+        unchanged ->
+            change(~"meta", Stored, {meta, Worker})
     end;
 meta_change(Job, Worker) ->
     change(~"meta", maps:get(meta, Job, null), {meta, Worker}).
