@@ -12,9 +12,20 @@ the pull request. CI fails a pull request whose file differs.
 
 ## [unreleased]
 
+### CI
+
+- Pin erlang-ci to v2.5.1
+
+## [2.1.3] - 2026-12-19
+
 ### Testing
 
-- Wait with proctor's wait macros instead of sleep loops
+- Wait with proctor's wait macros instead of sleep loops (#88)
+
+## [2.1.2] - 2026-12-19
+
+### Testing
+
 - Tag benchmarks and slow cases for proctor, not environment variables (#87)
 
 ## [2.1.1] - 2026-12-19
