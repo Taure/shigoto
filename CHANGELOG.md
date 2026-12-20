@@ -12,9 +12,42 @@ the pull request. CI fails a pull request whose file differs.
 
 ## [unreleased]
 
+### Bug Fixes
+
+- Leave a batch whose callback priority is invalid unsettled
+- Name an invalid priority only when it is small
+- Keep upgrades and rollbacks safe under the v2 default
+- Cover results under require_encrypted only when v2 is stated
+- Require a stated write format with require_encrypted
+- Fail closed on the write format in effect
+
+### CI
+
+- Drop PostgreSQL 14
+
+### Documentation
+
+- Order the 1.10 upgrade around require_encrypted
+
+### Features
+
+- Keep job priority from -100 to 100
+- Write v2 frames by default
+
 ### Testing
 
-- Wait with proctor's wait macros instead of sleep loops
+- Pin the batch refusal to its reason and cover the echo bound
+
+## [2.1.3] - 2026-12-19
+
+### Testing
+
+- Wait with proctor's wait macros instead of sleep loops (#88)
+
+## [2.1.2] - 2026-12-19
+
+### Testing
+
 - Tag benchmarks and slow cases for proctor, not environment variables (#87)
 
 ## [2.1.1] - 2026-12-19
