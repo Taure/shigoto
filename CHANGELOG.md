@@ -12,9 +12,15 @@ the pull request. CI fails a pull request whose file differs.
 
 ## [unreleased]
 
+### Bug Fixes
+
+- Unique keys no longer depend on the order of args map keys
+
+## [3.0.1] - 2026-12-20
+
 ### CI
 
-- Pin erlang-ci to v2.5.1
+- Pin erlang-ci to v2.5.1 (#90)
 
 ## [3.0.0] - 2026-12-20
 
