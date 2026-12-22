@@ -1,5 +1,23 @@
 # Upgrading
 
+## From 3.0.1
+
+Args are now JSON-encoded with the keys of every object in sorted order. Before,
+a map with atom keys was written in the order the atoms were created on the
+node, which can differ between nodes and change with a build, and a map of more
+than 32 keys in an order that changed between OTP 28 and 29. A unique job's
+`unique_key` and advisory locks are made from those bytes, so two nodes could
+both insert the same unique job.
+
+Args whose maps have only binary keys, and at most 32 of them, are written as
+before. For args with an atom-keyed map of two or more keys, or a map of more
+than 32 keys, the `unique_key` changes once: a unique job inserted before the
+upgrade is not seen as the duplicate of the same job inserted after it, and
+during a rolling upgrade an old and a new node can each insert one. That
+includes cron entries, whose 60-second guard uses `[worker, args]`. To avoid
+the one duplicate, let unique jobs with such args finish before upgrading;
+workers are idempotent under at-least-once delivery either way.
+
 ## From 2.1 to 3.0
 
 3.0 needs PostgreSQL 15 or later. PostgreSQL 14 reached its end of life on

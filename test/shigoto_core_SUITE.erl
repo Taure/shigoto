@@ -75,7 +75,8 @@
     test_cancel_by_no_match/1,
     test_cancel_by_releases_dependents/1,
     test_insert_minimal_params/1,
-    test_debounce_resets_scheduled_at/1
+    test_debounce_resets_scheduled_at/1,
+    test_unique_args_ignore_key_order_and_type/1
 ]).
 
 -define(POOL, shigoto_test_pool).
@@ -138,7 +139,8 @@ all() ->
         test_cancel_by_no_match,
         test_cancel_by_releases_dependents,
         test_insert_minimal_params,
-        test_debounce_resets_scheduled_at
+        test_debounce_resets_scheduled_at,
+        test_unique_args_ignore_key_order_and_type
     ].
 
 init_per_suite(Config) ->
@@ -1002,6 +1004,28 @@ test_debounce_resets_scheduled_at(_Config) ->
     ScheduledAt2 = maps:get(scheduled_at, Job2),
     %% Debounce should have reset scheduled_at to a later time
     ?assertNotEqual(ScheduledAt1, ScheduledAt2).
+
+%% The unique key is made from the args with their keys sorted: atom keys
+%% would otherwise follow the order the atoms were created on the node, and
+%% the same args given with binary keys are the same job.
+test_unique_args_ignore_key_order_and_type(_Config) ->
+    Unique = #{unique => #{keys => [worker, args]}},
+    Suffix = integer_to_list(erlang:unique_integer([positive])),
+    [Zeta, Alpha] = [list_to_atom(Name ++ Suffix) || Name <- ["zeta_", "alpha_"]],
+    Atoms = #{Zeta => 1, Alpha => 2},
+    Binaries = #{atom_to_binary(Alpha) => 2, atom_to_binary(Zeta) => 1},
+    {ok, #{id := Id, unique_key := Key}} = shigoto_repo:insert_job(
+        ?POOL, #{worker => shigoto_test_worker, args => Atoms}, Unique
+    ),
+    ?assertEqual(
+        <<"{\"alpha_", (list_to_binary(Suffix))/binary, "\":2,\"zeta_",
+            (list_to_binary(Suffix))/binary, "\":1}:shigoto_test_worker">>,
+        Key
+    ),
+    ?assertMatch(
+        {ok, {conflict, #{id := Id}}},
+        shigoto_repo:insert_job(?POOL, #{worker => shigoto_test_worker, args => Binaries}, Unique)
+    ).
 
 %%----------------------------------------------------------------------
 %% Helpers
