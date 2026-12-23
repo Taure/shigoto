@@ -14,7 +14,13 @@ the pull request. CI fails a pull request whose file differs.
 
 ### CI
 
-- Attest each Hex release with erlang-ci hex-provenance
+- Gate eqWAlizer on the whole tree
+
+## [3.0.3] - 2026-12-23
+
+### CI
+
+- Attest each Hex release with erlang-ci hex-provenance (#92)
 
 ## [3.0.2] - 2026-12-23
 
