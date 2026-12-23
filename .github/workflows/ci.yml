@@ -12,7 +12,7 @@ on:
 
 jobs:
   ci:
-    uses: Taure/erlang-ci/.github/workflows/ci.yml@v2.5.1
+    uses: Taure/erlang-ci/.github/workflows/ci.yml@v2.12.1
     permissions:
       contents: write
       pull-requests: write
@@ -27,6 +27,7 @@ jobs:
       enable-coverage: true
       enable-elp-lint: true
       enable-elp-eqwalize: true
+      elp-eqwalize-scope: 'all'
       # Whole modules, not the diff: the threshold is the score these modules
       # have, and a diff of three lines is three mutants.
       enable-mutate: true
@@ -105,14 +106,14 @@ jobs:
   release:
     needs: [ci, postgres]
     if: ${{ github.event_name == 'push' }}
-    uses: Taure/erlang-ci/.github/workflows/release.yml@v2.5.1
+    uses: Taure/erlang-ci/.github/workflows/release.yml@v2.12.1
     permissions:
       contents: write
 
   hex-publish:
     needs: release
     if: needs.release.outputs.released == 'true'
-    uses: Taure/erlang-ci/.github/workflows/hex-publish.yml@v2.5.1
+    uses: Taure/erlang-ci/.github/workflows/hex-publish.yml@v2.12.1
     permissions:
       contents: read
       id-token: write
@@ -122,7 +123,7 @@ jobs:
   hex-provenance:
     needs: [release, hex-publish]
     if: needs.release.outputs.released == 'true'
-    uses: Taure/erlang-ci/.github/workflows/hex-provenance.yml@v2.11.0
+    uses: Taure/erlang-ci/.github/workflows/hex-provenance.yml@v2.12.1
     permissions:
       contents: read
       id-token: write
