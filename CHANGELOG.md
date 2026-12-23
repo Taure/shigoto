@@ -14,7 +14,13 @@ the pull request. CI fails a pull request whose file differs.
 
 ### CI
 
-- Gate eqWAlizer on the whole tree
+- Erlang-ci v2.13.1, CI OK gate and OTP 29.2.1
+
+## [3.0.4] - 2026-12-23
+
+### CI
+
+- Gate eqWAlizer on the whole tree (#93)
 
 ## [3.0.3] - 2026-12-23
 
