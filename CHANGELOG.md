@@ -12,9 +12,15 @@ the pull request. CI fails a pull request whose file differs.
 
 ## [unreleased]
 
+### CI
+
+- Attest each Hex release with erlang-ci hex-provenance
+
+## [3.0.2] - 2026-12-23
+
 ### Bug Fixes
 
-- Unique keys no longer depend on the order of args map keys
+- Unique keys no longer depend on the order of args map keys (#91)
 
 ## [3.0.1] - 2026-12-20
 
