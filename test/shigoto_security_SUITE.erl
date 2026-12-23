@@ -55,6 +55,7 @@ event (with metadata) and every shigoto telemetry event the case produced.
     a_batch_naming_no_worker_gets_no_callback/1,
     replaced_args_are_bound_to_the_existing_row/1,
     a_unique_job_is_still_found_after_key_rotation/1,
+    a_unique_job_with_atom_keys_is_found_by_its_binary_keyed_twin/1,
     a_unique_job_from_before_encryption_is_still_a_duplicate/1,
     a_unique_insert_sends_no_plaintext_to_the_database/1,
     a_node_without_queues_stops_looking_for_unique_fields_too/1,
@@ -146,6 +147,7 @@ cases() ->
         a_batch_naming_no_worker_gets_no_callback,
         replaced_args_are_bound_to_the_existing_row,
         a_unique_job_is_still_found_after_key_rotation,
+        a_unique_job_with_atom_keys_is_found_by_its_binary_keyed_twin,
         a_unique_job_from_before_encryption_is_still_a_duplicate,
         a_unique_insert_sends_no_plaintext_to_the_database,
         a_node_without_queues_stops_looking_for_unique_fields_too,
@@ -965,6 +967,22 @@ a_unique_job_is_still_found_after_key_rotation(_Config) ->
     ?assertNotEqual(Before, After),
     ?assertEqual(shigoto_crypto:unique_key(~"{\"n\":2}:shigoto_canary_other_worker"), After),
     ?assertMatch({ok, {conflict, _}}, shigoto:insert(Params#{args => #{~"n" => 2}}, Unique)).
+
+a_unique_job_with_atom_keys_is_found_by_its_binary_keyed_twin(_Config) ->
+    Unique = #{unique => #{keys => [worker, args]}},
+    Suffix = integer_to_list(erlang:unique_integer([positive])),
+    [Zeta, Alpha] = [list_to_atom(Name ++ Suffix) || Name <- ["zeta_", "alpha_"]],
+    Params = #{worker => shigoto_canary_other_worker, scheduled_at => seconds_from_now(3600)},
+    {ok, #{id := Id, unique_key := Key}} = shigoto:insert(
+        Params#{args => #{Zeta => 1, Alpha => 2}}, Unique
+    ),
+    ?assertEqual(64, byte_size(Key)),
+    ?assertMatch(
+        {ok, {conflict, #{id := Id}}},
+        shigoto:insert(
+            Params#{args => #{atom_to_binary(Alpha) => 2, atom_to_binary(Zeta) => 1}}, Unique
+        )
+    ).
 
 a_unique_job_from_before_encryption_is_still_a_duplicate(_Config) ->
     Unique = #{unique => #{keys => [worker, args]}},

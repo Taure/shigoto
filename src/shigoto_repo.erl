@@ -45,7 +45,8 @@ for safe multi-node job claiming.
     raw_unique_keys/1,
     raw_unique_keys_checked/1,
     raw_unique_keys_rechecked/1,
-    raw_unique_keys_forgotten/1
+    raw_unique_keys_forgotten/1,
+    encode_json/1
 ]).
 
 -export_type([claim/0]).
@@ -2130,10 +2131,24 @@ now_timestamptz_str() ->
         )
     ).
 
+-doc false.
+%% JSON with every object's keys in sorted order, at any depth. A unique job's
+%% `unique_key` and advisory locks are made from these bytes, and
+%% `json:encode/1` writes a map in its iteration order: atom keys of a small
+%% map in the order the atoms were created on the node, which can change with
+%% a build, and the keys of a map of more than 32 in hash order, which changed
+%% between OTP 28 and 29. For binary keys and up to 32 of them the text is
+%% what `json:encode/1` writes.
+-spec encode_json(map() | binary()) -> binary().
 encode_json(Map) when is_map(Map) ->
-    iolist_to_binary(json:encode(Map));
+    iolist_to_binary(json:encode(Map, fun sorted_keys/2));
 encode_json(Bin) when is_binary(Bin) ->
     Bin.
+
+sorted_keys(Map, Encode) when is_map(Map) ->
+    json:encode_key_value_list(maps:to_list(maps:iterator(Map, ordered)), Encode);
+sorted_keys(Other, Encode) ->
+    json:encode_value(Other, Encode).
 
 %% NULL stays NULL: there is nothing to encrypt, and a dependent reads it as
 %% the JSON null a job without a result contributes.

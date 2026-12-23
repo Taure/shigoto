@@ -24,9 +24,12 @@ Any keys you omit fall back to `?DEFAULT_UNIQUE` in `shigoto_repo`:
 ```
 
 - **keys** - which fields form the identity of the job. Supported: `worker`,
-  `args`, `queue`. The key is built by `build_unique_key/4`: the selected fields
-  are sorted, `args` is JSON-encoded, and the parts are joined with `:` into the
-  job's `unique_key` column. With an encryption key configured the stored key
+  `args`, `queue`. The selected fields are sorted, `args` is JSON-encoded with
+  the keys of every object in sorted order, and the parts are joined with `:`
+  into the job's `unique_key` column. So the same args count as the same job
+  whatever order their keys were added in, and an atom key and a binary key
+  with the same text are the same key. Args given as an already encoded JSON
+  binary are used as given. With an encryption key configured the stored key
   is an HMAC-SHA256 of that string instead, so it carries no arg values (see
   the [Encryption](encryption.md) guide).
 - **states** - a new insert only conflicts with an existing job whose `state` is
