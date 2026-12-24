@@ -8,7 +8,7 @@ Add `shigoto` to your `rebar.config` dependencies:
 
 ```erlang
 {deps, [
-    {shigoto, "~> 2.0"}
+    {shigoto, "~> 3.0"}
 ]}.
 ```
 
@@ -19,7 +19,7 @@ Add `shigoto` to your `mix.exs`:
 ```elixir
 defp deps do
   [
-    {:shigoto, "~> 2.0"}
+    {:shigoto, "~> 3.0"}
   ]
 end
 ```
@@ -31,7 +31,14 @@ shigoto runs on a [minato](https://hex.pm/packages/minato) pool. In an app on
 starts a minato pool named after the repo, and shigoto shares it and its
 transactions. `repo` must equal that pool's name: the repo module, or the
 repo's `pool` key when kura's config sets one. Without kura, start a pool with `shigoto_db:start_pool/2` and name
-it with `pool`.
+it with `pool`, or declare it in minato's own `pools` setting: minato starts
+before shigoto, so the pool is there when shigoto migrates at boot.
+
+```erlang
+{minato, [{pools, #{my_app_jobs => #{size => 10, connection => #{
+    host => "localhost", database => <<"my_app">>,
+    user => <<"postgres">>, password => {env, "PGPASSWORD"}}}}}]}
+```
 
 ### Erlang (sys.config)
 
@@ -68,10 +75,15 @@ config :shigoto,
 | `queues` | `[{<<"default">>, 10}]` | Queue names with concurrency limits |
 | `poll_interval` | `5000` | Milliseconds between polling for new jobs |
 | `prune_after_days` | `14` | Days before completed/discarded jobs are archived |
+| `archive_after_days` | `90` | Days archived jobs are kept in `shigoto_jobs_archive` before they are deleted |
 | `shutdown_timeout` | `15000` | Milliseconds to wait for in-flight jobs during shutdown. A job still running after that is stopped and given back to the queue without using an attempt |
 | `cron` | `[]` | Cron entries (see the [Cron](cron.md) guide) |
 | `middleware` | `[]` | Global middleware chain (see [Middleware](middleware.md)) |
 | `encryption_key` | `undefined` | 32-byte AES-256-GCM key (see [Encryption](encryption.md)) |
+| `encryption_keys` | `[]` | Ordered key list for rotation, newest first |
+| `encryption_write_format` | `v2` | Frame written: `v2` (bound to column and worker) or `v1` (what 1.10 reads) |
+| `encryption_read_formats` | `[v1, v2]` | Frames that are opened |
+| `require_encrypted` | `false` | Refuse to run a job whose stored data is in the clear; needs a key and a stated `encryption_write_format` |
 | `workers` | required | Modules allowed to run as workers, batch callbacks and cron workers; the application does not start without it (see [Security](security.md)) |
 | `heartbeat_interval` | `30000` | Heartbeat interval in ms for executing jobs; a job is stale after twice this without a heartbeat |
 | `rescue_interval` | `60000` | Milliseconds between the passes of a node that rescue stale jobs, release jobs waiting on a job that has ended, and settle finished batches. One process per node runs them, and only one node of a cluster at a time. Also how often a node that still looks for unique keys from before encryption checks whether one is left ([Encryption](encryption.md#unique-jobs)) |
@@ -84,6 +96,11 @@ config :shigoto,
 | `queue_weights` | `#{}` | Queue weight map for weighted polling |
 | `fair_queues` | `[]` | Queue names that use partition-key fair claiming |
 | `fanout_queues` | `[]` | Broadcast queues where all nodes process every job (see [Fanout Queues](fanout-queues.md)) |
+| `notifier` | `undefined` | Connection for `LISTEN/NOTIFY` wake-ups (see [Connection options](#connection-options)); without it queues only poll |
+| `stage_interval` | `1000` | Milliseconds between sweeps that wake queues for jobs that have become due (needs `notifier`) |
+| `notify_min_interval` | `10` | Minimum milliseconds between notification-driven polls of one queue |
+| `instance` | `undefined` | Name of this installation, giving it its own advisory locks and notification channel (see [Security](security.md#advisory-locks)) |
+| `advisory_lock_timeout` | `5000` | Milliseconds to wait for an advisory lock before giving up |
 
 ### Connection options
 

@@ -6,7 +6,8 @@ Every worker implements the `shigoto_worker` behaviour. The only required
 callback is `perform/1`:
 
 ```erlang
--callback perform(Args :: map()) -> ok | {error, term()} | {snooze, pos_integer()}.
+-callback perform(Args :: map()) ->
+    ok | {ok, Result :: term()} | {error, term()} | {snooze, pos_integer()}.
 ```
 
 ## Basic Worker
@@ -61,10 +62,29 @@ shigoto:insert(#{worker => my_worker, args => #{<<"count">> => 42}}).
 | Return | Effect |
 |--------|--------|
 | `ok` | Job marked as completed |
+| `{ok, Result}` | Job marked as completed, `Result` stored and handed to jobs that depend on it (see [Dependencies](dependencies.md)) |
 | `{error, Reason}` | Job failed, retried with backoff if attempts remain |
 | `{snooze, Seconds}` | Job rescheduled for later without counting as a failure |
 
 Exceptions (throw, error, exit) are treated as failures.
+
+## Job Lifecycle
+
+```
+available -> executing -> completed
+                       -> retryable -> executing (claimed again once the backoff is over)
+                       -> discarded (max attempts reached)
+                       -> available (snoozed: rescheduled, the attempt given back)
+```
+
+A failed job with attempts left is `retryable`, with `scheduled_at` set to the
+end of its backoff. The queue claims `retryable` jobs exactly as it claims
+`available` ones, so a retry needs nothing but the polling loop.
+
+Jobs can also be `cancelled` with `shigoto:cancel/1` and retried with
+`shigoto:retry/1`. Cancelling a job that is running stops its worker process:
+at once on the node running it, and within `heartbeat_interval` when the
+cancel was made on another node.
 
 ## Optional Callbacks
 
@@ -80,7 +100,9 @@ Workers can export optional callbacks to configure defaults:
 | `tags/0` | `[]` | Default tags for this worker |
 | `backoff/2` | exponential | Custom backoff strategy |
 | `rate_limit/0` | none | Per-worker rate limiting via seki |
-| `concurrency/0` | none | Max concurrent executions across all queues |
+| `concurrency/0` | none | Max concurrent executions on one node, across all queues (seki bulkhead) |
+| `global_concurrency/0` | none | Max concurrent executions across all nodes, enforced through PostgreSQL |
+| `circuit_breaker/0` | none | Per-worker circuit breaker thresholds (see [Resilience](resilience.md)) |
 | `middleware/0` | `[]` | Worker-specific middleware list |
 | `on_discard/2` | none | Called when a job is permanently discarded |
 
@@ -310,8 +332,14 @@ For multi-tenant fairness, set a `partition_key` so no single tenant starves oth
 shigoto:insert(#{
     worker => tenant_sync,
     args => #{<<"tenant_id">> => <<"acme">>},
+    queue => <<"tenants">>,
     partition_key => <<"acme">>
 }).
 ```
 
-Use `shigoto_repo:claim_jobs_fair/3` for round-robin partition claiming.
+List the queue in `fair_queues` to claim round-robin across partitions; a
+queue not listed there ignores `partition_key`:
+
+```erlang
+{shigoto, [{fair_queues, [<<"tenants">>]}]}
+```

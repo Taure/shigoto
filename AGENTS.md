@@ -91,8 +91,8 @@ hex-publish.yml through Workload Identity.
 
 ## Conventions
 
-- OTP 28+ (`.tool-versions`: erlang 28.4.1, rebar 3.28.0); README floor OTP 27+,
-  PostgreSQL 15+.
+- The newest OTP release (`.tool-versions`: erlang 29.2.1, rebar 3.28.0) and
+  PostgreSQL 15 to 18; `guides/compatibility.md` is the published policy.
 - The `~"..."` sigil for binaries, never `<<"...">>` (see `shigoto_notifier`).
 - No `lists:foldl/foldr` - list comprehensions + `maps:from_list`, or explicit
   named recursion. (`shigoto_queue`'s dispatch fold predates this; do not add
