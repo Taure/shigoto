@@ -14,7 +14,8 @@ the pull request. CI fails a pull request whose file differs.
 
 ### CI
 
-- Erlang-ci v2.13.3 (fail-closed ELP gate)
+- Erlang-ci v2.13.3 (fail-closed ELP gate) (#95)
+- Erlang-ci v2.14.5 (SBOM scan that actually scans)
 
 ## [3.0.5] - 2026-12-23
 
