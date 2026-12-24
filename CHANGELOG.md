@@ -14,7 +14,13 @@ the pull request. CI fails a pull request whose file differs.
 
 ### CI
 
-- Erlang-ci v2.13.1, CI OK gate and OTP 29.2.1
+- Erlang-ci v2.13.3 (fail-closed ELP gate)
+
+## [3.0.5] - 2026-12-23
+
+### CI
+
+- Erlang-ci v2.13.1, CI OK gate and OTP 29.2.1 (#94)
 
 ## [3.0.4] - 2026-12-23
 
