@@ -37,10 +37,12 @@ node. A failure or a snooze is reported through telemetry and is not retried.
     shutting_down :: boolean()
 }).
 
+-doc false.
 -spec start_link(binary(), pos_integer(), map()) -> gen_server:start_ret().
 start_link(Queue, Concurrency, Opts) ->
     gen_server:start_link(?MODULE, {Queue, Concurrency, Opts}, []).
 
+-doc false.
 init({Queue, Concurrency, Opts}) ->
     ok = shigoto_db:ignore_sandbox(),
     process_flag(trap_exit, true),
@@ -61,6 +63,7 @@ init({Queue, Concurrency, Opts}) ->
         shutting_down = false
     }}.
 
+-doc false.
 handle_call(pause, _From, State) ->
     {reply, ok, State#state{paused = true}};
 handle_call(resume, _From, State) ->
@@ -68,6 +71,7 @@ handle_call(resume, _From, State) ->
 handle_call(_Request, _From, State) ->
     {reply, ok, State}.
 
+-doc false.
 handle_cast({job_finished, _JobId, Pid}, #state{active = Active, executors = Execs} = State) ->
     NewExecs =
         case Execs of
@@ -81,6 +85,7 @@ handle_cast({job_finished, _JobId, Pid}, #state{active = Active, executors = Exe
 handle_cast(_Msg, State) ->
     {noreply, State}.
 
+-doc false.
 handle_info(poll, #state{shutting_down = true} = State) ->
     {noreply, State};
 handle_info(poll, #state{paused = true} = State) ->
@@ -150,6 +155,7 @@ handle_info(
 handle_info(_Info, State) ->
     {noreply, State}.
 
+-doc false.
 terminate(_Reason, #state{executors = Execs}) ->
     case map_size(Execs) of
         0 -> ok;

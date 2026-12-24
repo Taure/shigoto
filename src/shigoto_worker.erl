@@ -31,7 +31,7 @@ are unaffected.
 Workers can declare defaults via optional callbacks:
 
 - `max_attempts/0` — Maximum retry attempts (default: 3)
-- `queue/0` — Default queue name (default: `<<\"default\">>`)
+- `queue/0` — Default queue name (default: `<<"default">>`)
 - `priority/0` — Default priority, from -100 to 100 (default: 0)
 - `timeout/0` — Execution timeout in ms (default: 300000 / 5 min)
 - `unique/0` — Uniqueness constraints (see below)
@@ -89,31 +89,49 @@ backoff(Attempt, _Error) ->
 -behaviour(shigoto_worker).
 -export([perform/1, max_attempts/0, queue/0, timeout/0, unique/0]).
 
-perform(#{<<\"days\">> := Days}) ->
-    delete_old_records(Days),
+perform(#{<<"days">> := Days}) ->
+    my_store:delete_older_than(Days),
     ok.
 
 max_attempts() -> 5.
-queue() -> <<\"maintenance\">>.
+queue() -> <<"maintenance">>.
 timeout() -> 60000. %% 1 minute
 unique() -> #{keys => [worker, args], period => 300}.
 ```
 """.
 
+-doc """
+Run a job with its args map. `ok` or `{ok, Result}` completes it, `{error, Reason}`
+fails it (retried with backoff while attempts remain), and `{snooze, Seconds}`
+reschedules it without counting as a failure. An exception is a failure.
+""".
 -callback perform(Args :: map()) ->
     ok | {ok, Result :: term()} | {error, term()} | {snooze, pos_integer()}.
+-doc "Maximum attempts for the worker's jobs. Default `3`.".
 -callback max_attempts() -> pos_integer().
+-doc "Default queue name for the worker's jobs. Default `<<\"default\">>`.".
 -callback queue() -> binary().
+-doc "Default priority, from -100 to 100; higher is claimed first. Default `0`.".
 -callback priority() -> -100..100.
+-doc "Execution timeout in milliseconds. Default `300000`.".
 -callback timeout() -> pos_integer().
+-doc "Uniqueness constraints that keep duplicate jobs from being inserted.".
 -callback unique() -> unique_opts().
+-doc "Default tags for the worker's jobs. Default `[]`.".
 -callback tags() -> [binary()].
+-doc "Seconds to wait before retrying after a failed attempt. Default exponential.".
 -callback backoff(Attempt :: pos_integer(), Error :: term()) -> pos_integer().
+-doc "Per-worker rate limit, enforced through seki.".
 -callback rate_limit() -> rate_limit_opts().
+-doc "Max concurrent executions on one node, across all queues (seki bulkhead).".
 -callback concurrency() -> pos_integer().
+-doc "Max concurrent executions across all nodes, enforced through PostgreSQL.".
 -callback global_concurrency() -> pos_integer().
+-doc "Worker-specific middleware, run after the global middleware. Default `[]`.".
 -callback middleware() -> [shigoto_middleware:middleware()].
+-doc "Called with the job's args and its errors when the job is permanently discarded.".
 -callback on_discard(Args :: map(), Errors :: [map()]) -> ok.
+-doc "Per-worker circuit breaker thresholds.".
 -callback circuit_breaker() -> circuit_breaker_opts().
 
 -optional_callbacks([
@@ -132,6 +150,7 @@ unique() -> #{keys => [worker, args], period => 300}.
     circuit_breaker/0
 ]).
 
+-doc "Options for `unique/0`; see [Uniqueness](uniqueness.md).".
 -type unique_opts() :: #{
     keys => [worker | args | queue],
     states => [available | executing | retryable | completed | discarded | cancelled],
@@ -140,6 +159,7 @@ unique() -> #{keys => [worker, args], period => 300}.
     debounce => pos_integer() | undefined
 }.
 
+-doc "Options for `rate_limit/0`: at most `limit` executions per `window` milliseconds.".
 -type rate_limit_opts() :: #{
     limit := pos_integer(),
     window := pos_integer(),
@@ -147,6 +167,7 @@ unique() -> #{keys => [worker, args], period => 300}.
     burst => pos_integer()
 }.
 
+-doc "Options for `circuit_breaker/0`; see [Resilience](resilience.md).".
 -type circuit_breaker_opts() :: #{
     failure_threshold => 1..100,
     window_size => pos_integer(),

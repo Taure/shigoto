@@ -9,7 +9,7 @@ completion and discard callbacks.
 %% Create a batch with a callback worker
 {ok, Batch} = shigoto:new_batch(#{
     callback_worker => my_batch_callback,
-    callback_args => #{<<\"report_id\">> => 42}
+    callback_args => #{<<"report_id">> => 42}
 }),
 BatchId = maps:get(id, Batch),
 
@@ -22,7 +22,7 @@ BatchId = maps:get(id, Batch),
 %% When all jobs have finished, my_batch_callback:perform/1 is called
 %% with the callback_args. If any job was discarded or cancelled, the
 %% batch state changes to 'callback_discarding' and the callback is
-%% called with an added <<\"_batch_event\">> => <<\"discard\">> key.
+%% called with an added <<"_batch_event">> => <<"discard">> key.
 ```
 
 ## When a batch is finished

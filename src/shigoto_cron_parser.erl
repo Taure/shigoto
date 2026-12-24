@@ -16,7 +16,9 @@ Aliases: `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`, `
 
 -export([parse/1, matches/2]).
 
+-doc "One parsed field: `star` for any value, or the values it matches.".
 -type field() :: star | {step, pos_integer()} | {values, [non_neg_integer()]}.
+-doc "A parsed cron expression, one `t:field/0` per field.".
 -type cron_expr() :: #{
     minute := field(),
     hour := field(),
@@ -27,7 +29,19 @@ Aliases: `@yearly`, `@annually`, `@monthly`, `@weekly`, `@daily`, `@midnight`, `
 
 -export_type([cron_expr/0, field/0]).
 
--doc "Parse a 5-field cron expression or alias into a structured map.".
+-doc """
+Parse a 5-field cron expression or alias into a structured map.
+
+```erlang
+1> shigoto_cron_parser:parse(<<"*/15 9-17 * * 1-5">>).
+{ok,#{month => star,dom => star,
+      minute => {values,[0,15,30,45]},
+      hour => {values,[9,10,11,12,13,14,15,16,17]},
+      dow => {values,[1,2,3,4,5]}}}
+2> shigoto_cron_parser:parse(<<"* * *">>).
+{error,{bad_field_count,3}}
+```
+""".
 -spec parse(binary()) -> {ok, cron_expr()} | {error, term()}.
 parse(~"@yearly") ->
     parse(~"0 0 1 1 *");
@@ -62,7 +76,20 @@ parse(Bin) when is_binary(Bin) ->
             {error, {bad_field_count, length(Fields)}}
     end.
 
--doc "Check if a `calendar:datetime()` matches a parsed cron expression.".
+-doc """
+Check if a `calendar:datetime()` matches a parsed cron expression.
+
+```erlang
+1> {ok, Expr} = shigoto_cron_parser:parse(<<"0 9,17 * * *">>).
+{ok,#{month => star,dom => star,dow => star,
+      hour => {values,[9,17]},
+      minute => {values,[0]}}}
+2> shigoto_cron_parser:matches(Expr, {{2026,12,24},{17,0,0}}).
+true
+3> shigoto_cron_parser:matches(Expr, {{2026,12,24},{17,1,0}}).
+false
+```
+""".
 -spec matches(cron_expr(), calendar:datetime()) -> boolean().
 matches(Expr, {{Year, Month, Day}, {Hour, Minute, _Second}}) ->
     Dow = day_of_week(Year, Month, Day),

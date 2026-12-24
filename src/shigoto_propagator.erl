@@ -65,6 +65,7 @@ metadata carries.
 -export([key/0, injected/0, stamped/2, carrier/1, attached/1, detached/1, current/0, check/1]).
 -export_type([carrier/0]).
 
+-doc "A job's stored context: a map of binaries to binaries.".
 -type carrier() :: #{binary() => binary()}.
 -type attachment() :: none | {attached, module(), term()}.
 
