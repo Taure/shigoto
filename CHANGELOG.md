@@ -14,12 +14,13 @@ the pull request. CI fails a pull request whose file differs.
 
 ### CI
 
-- Erlang-ci v2.15.0, doc examples and strict ex_doc
+- Erlang-ci v2.15.1, doctest README and guides too
+
+## [3.0.8] - 2026-12-24
 
 ### Documentation
 
-- Fail the build on missing docs, and document what was missing
-- Make the worker modules in the guides compile
+- Fail the build on doc drift, and document what was missing (#99)
 
 ## [3.0.7] - 2026-12-24
 
