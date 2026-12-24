@@ -17,6 +17,8 @@ patch version and the advisory is published with it.
 ## Supported versions
 
 The latest minor release of the current major version gets security fixes.
+[Compatibility](guides/compatibility.md) has the versioning policy and the
+supported OTP and PostgreSQL versions.
 
 ## What counts
 
