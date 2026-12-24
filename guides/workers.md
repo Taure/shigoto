@@ -20,7 +20,7 @@ callback is `perform/1`:
 -export([perform/1]).
 
 perform(#{<<"user_id">> := UserId, <<"message">> := Message}) ->
-    send_push_notification(UserId, Message),
+    my_push:send(UserId, Message),
     ok.
 ```
 
@@ -188,7 +188,7 @@ perform(_Args) -> {error, still_broken}.
 
 on_discard(Args, Errors) ->
     logger:error("critical job discarded", #{args => Args, errors => Errors}),
-    alert_ops_team(Args).
+    my_ops:alert(Args).
 ```
 
 It also runs for a job discarded because a job it waited on failed
