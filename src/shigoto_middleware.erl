@@ -11,10 +11,10 @@ to continue the chain, or return early to short-circuit.
 ```erlang
 my_middleware(Job, Next) ->
     %% Before
-    logger:info(\"starting job\", #{job_id => maps:get(id, Job)}),
+    logger:info("starting job", #{job_id => maps:get(id, Job)}),
     Result = Next(),
     %% After
-    logger:info(\"finished job\", #{job_id => maps:get(id, Job)}),
+    logger:info("finished job", #{job_id => maps:get(id, Job)}),
     Result.
 ```
 
@@ -31,7 +31,9 @@ Built-in middleware runs in this order:
 -export([run/3, build_chain/3]).
 -export_type([middleware/0, result/0]).
 
+-doc "A middleware: takes the job map and a `Next` fun, and returns the job result.".
 -type middleware() :: fun((map(), fun(() -> result())) -> result()).
+-doc "What a job, and so every middleware, returns.".
 -type result() :: ok | {ok, term()} | {snooze, pos_integer()} | {error, term()}.
 
 -doc "Run the full middleware chain for a job.".

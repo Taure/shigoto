@@ -24,8 +24,11 @@ perform(#{~"user_id" := UserId}) ->
 
 queue() -> ~"mailers".
 max_attempts() -> 5.
+```
 
-%% Then, from your application code: run now, or at a time in UTC
+Then, from your application code, run it now or at a time in UTC:
+
+```erlang
 {ok, _} = shigoto:insert(#{worker => welcome_email, args => #{~"user_id" => 42}}),
 {ok, _} = shigoto:insert(#{
     worker => welcome_email,

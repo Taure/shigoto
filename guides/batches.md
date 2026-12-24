@@ -68,7 +68,7 @@ When all jobs complete, the callback worker receives the `callback_args`:
 -export([perform/1]).
 
 perform(#{<<"report_id">> := ReportId}) ->
-    generate_report(ReportId),
+    my_reports:generate(ReportId),
     ok.
 ```
 

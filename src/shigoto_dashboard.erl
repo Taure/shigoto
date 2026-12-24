@@ -7,7 +7,7 @@ for building admin UIs, monitoring dashboards, and Nova Liveboard pages.
 
 ```erlang
 shigoto_dashboard:queue_stats() ->
-    [#{queue => <<\"default\">>, available => 42, executing => 5,
+    [#{queue => <<"default">>, available => 42, executing => 5,
        retryable => 2, completed => 1000, discarded => 3,
        is_paused => false}]
 ```

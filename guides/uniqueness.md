@@ -56,7 +56,7 @@ A worker default:
 -behaviour(shigoto_worker).
 -export([perform/1, unique/0]).
 
-perform(Args) -> do_sync(Args).
+perform(Args) -> my_sync:run(Args).
 
 unique() ->
     #{keys => [worker, args], period => 300}.

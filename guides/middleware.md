@@ -52,7 +52,7 @@ Workers can define their own middleware via the `middleware/0` callback:
 -behaviour(shigoto_worker).
 -export([perform/1, middleware/0]).
 
-perform(Args) -> do_work(Args).
+perform(Args) -> my_app:do_work(Args).
 
 middleware() ->
     [fun audit_middleware/2].

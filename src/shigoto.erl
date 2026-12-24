@@ -13,8 +13,8 @@ Jobs are claimed via `FOR UPDATE SKIP LOCKED` for safe multi-node operation.
 -behaviour(shigoto_worker).
 -export([perform/1]).
 
-perform(#{<<\"to\">> := To, <<\"subject\">> := Subject}) ->
-    send_email(To, Subject),
+perform(#{<<"to">> := To, <<"subject">> := Subject}) ->
+    my_mailer:send(To, Subject),
     ok.
 ```
 
@@ -22,7 +22,7 @@ perform(#{<<\"to\">> := To, <<\"subject\">> := Subject}) ->
 %% Enqueue a job
 shigoto:insert(#{
     worker => my_email_worker,
-    args => #{<<\"to\">> => <<\"user@example.com\">>, <<\"subject\">> => <<\"Hello\">>}
+    args => #{<<"to">> => <<"user@example.com">>, <<"subject">> => <<"Hello">>}
 }).
 ```
 
@@ -30,9 +30,9 @@ shigoto:insert(#{
 
 ```erlang
 shigoto:insert_all([
-    #{worker => my_worker, args => #{<<\"id\">> => 1}},
-    #{worker => my_worker, args => #{<<\"id\">> => 2}},
-    #{worker => my_worker, args => #{<<\"id\">> => 3}}
+    #{worker => my_worker, args => #{<<"id">> => 1}},
+    #{worker => my_worker, args => #{<<"id">> => 2}},
+    #{worker => my_worker, args => #{<<"id">> => 3}}
 ]).
 ```
 
@@ -41,7 +41,7 @@ shigoto:insert_all([
 ```erlang
 {ok, Batch} = shigoto:new_batch(#{
     callback_worker => my_batch_callback,
-    callback_args => #{<<\"report\">> => 1}
+    callback_args => #{<<"report">> => 1}
 }),
 BatchId = maps:get(id, Batch),
 shigoto:insert_all([

@@ -25,7 +25,7 @@ token bucket, sliding window, GCRA, and leaky bucket.
 -behaviour(shigoto_worker).
 -export([perform/1, rate_limit/0]).
 
-perform(Args) -> call_external_api(Args).
+perform(Args) -> my_api:call(Args).
 
 rate_limit() ->
     #{
@@ -77,7 +77,7 @@ and nodes:
 -behaviour(shigoto_worker).
 -export([perform/1, concurrency/0]).
 
-perform(Args) -> heavy_computation(Args).
+perform(Args) -> my_app:heavy_computation(Args).
 
 concurrency() -> 5.  %% Max 5 concurrent executions
 ```

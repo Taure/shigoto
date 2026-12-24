@@ -205,18 +205,21 @@ insert behaviour is active. See `shigoto_config:testing_mode/0`.
 %% Job events
 %%----------------------------------------------------------------------
 
+-doc false.
 -spec job_inserted(map()) -> ok.
 job_inserted(Job) ->
     Meta = job_meta(Job),
     telemetry:execute([shigoto, job, inserted], #{count => 1}, Meta),
     logger:info(~"job inserted", Meta).
 
+-doc false.
 -spec job_claimed(map()) -> ok.
 job_claimed(Job) ->
     QueueWait = queue_wait_ms(Job),
     Meta = job_meta(Job),
     telemetry:execute([shigoto, job, claimed], #{count => 1, queue_wait_ms => QueueWait}, Meta).
 
+-doc false.
 -spec job_start(map(), shigoto_propagator:carrier()) -> ok.
 job_start(Job, Carrier) ->
     telemetry:execute(
@@ -225,6 +228,7 @@ job_start(Job, Carrier) ->
         (job_meta(Job))#{carrier => Carrier}
     ).
 
+-doc false.
 -spec job_stop(
     map(), shigoto_propagator:carrier(), integer(), completed | failed | snoozed | stopped
 ) ->
@@ -236,6 +240,7 @@ job_stop(Job, Carrier, Duration, Outcome) ->
         (job_meta(Job))#{carrier => Carrier, outcome => Outcome}
     ).
 
+-doc false.
 -spec job_exception(map(), shigoto_propagator:carrier(), integer(), {atom(), term()}) -> ok.
 job_exception(Job, Carrier, Duration, {Class, Reason}) ->
     telemetry:execute(
@@ -246,6 +251,7 @@ job_exception(Job, Carrier, Duration, {Class, Reason}) ->
         }
     ).
 
+-doc false.
 -spec job_completed(map(), integer()) -> ok.
 job_completed(Job, Duration) ->
     QueueWait = queue_wait_ms(Job),
@@ -258,6 +264,7 @@ job_completed(Job, Duration) ->
     ),
     logger:info(~"job completed", Meta#{duration_ms => DurationMs}).
 
+-doc false.
 -spec job_failed(map(), term(), integer()) -> ok.
 job_failed(Job, Reason, Duration) ->
     QueueWait = queue_wait_ms(Job),
@@ -270,40 +277,47 @@ job_failed(Job, Reason, Duration) ->
     ),
     logger:warning(~"job failed", Meta#{duration_ms => DurationMs}).
 
+-doc false.
 -spec job_snoozed(map(), binary()) -> ok.
 job_snoozed(Job, Reason) ->
     Meta = (job_meta(Job))#{snooze_reason => Reason},
     telemetry:execute([shigoto, job, snoozed], #{count => 1}, Meta),
     logger:info(~"job snoozed", Meta).
 
+-doc false.
 -spec job_discarded(map()) -> ok.
 job_discarded(Job) ->
     Meta = job_meta(Job),
     telemetry:execute([shigoto, job, discarded], #{count => 1}, Meta),
     logger:warning(~"job discarded", Meta).
 
+-doc false.
 -spec job_cancelled(map()) -> ok.
 job_cancelled(Job) ->
     Meta = job_meta(Job),
     telemetry:execute([shigoto, job, cancelled], #{count => 1}, Meta),
     logger:info(~"job cancelled", Meta).
 
+-doc false.
 -spec job_progress(map(), 0..100) -> ok.
 job_progress(Job, Progress) ->
     Meta = (job_meta(Job))#{progress => Progress},
     telemetry:execute([shigoto, job, progress], #{progress => Progress}, Meta).
 
+-doc false.
 -spec job_lost(map(), completed | failed | snoozed | released | stopped) -> ok.
 job_lost(Job, Transition) ->
     Meta = (job_meta(Job))#{transition => Transition},
     telemetry:execute([shigoto, job, lost], #{count => 1}, Meta).
 
+-doc false.
 -spec job_rescued(map()) -> ok.
 job_rescued(Job) ->
     Meta = job_meta(Job),
     telemetry:execute([shigoto, job, rescued], #{count => 1}, Meta),
     logger:warning(~"job rescued", Meta).
 
+-doc false.
 -spec job_transition_failed(map(), completed | failed | snoozed | released, term()) -> ok.
 job_transition_failed(Job, Transition, Reason) ->
     Meta = (job_meta(Job))#{transition => Transition, reason => Reason},
@@ -313,6 +327,7 @@ job_transition_failed(Job, Transition, Reason) ->
 %% Queue events
 %%----------------------------------------------------------------------
 
+-doc false.
 -spec queue_poll(binary(), non_neg_integer()) -> ok.
 queue_poll(Queue, Claimed) ->
     telemetry:execute(
@@ -321,6 +336,7 @@ queue_poll(Queue, Claimed) ->
         #{queue => Queue, domain => [shigoto]}
     ).
 
+-doc false.
 -spec queue_paused(binary()) -> ok.
 queue_paused(Queue) ->
     telemetry:execute([shigoto, queue, paused], #{count => 1}, #{
@@ -328,6 +344,7 @@ queue_paused(Queue) ->
     }),
     logger:notice(~"queue paused", #{queue => Queue}).
 
+-doc false.
 -spec queue_resumed(binary()) -> ok.
 queue_resumed(Queue) ->
     telemetry:execute([shigoto, queue, resumed], #{count => 1}, #{
@@ -339,6 +356,7 @@ queue_resumed(Queue) ->
 %% Resilience events
 %%----------------------------------------------------------------------
 
+-doc false.
 -spec resilience_rate_limited(module(), non_neg_integer()) -> ok.
 resilience_rate_limited(Worker, RetryAfterMs) ->
     telemetry:execute(
@@ -347,6 +365,7 @@ resilience_rate_limited(Worker, RetryAfterMs) ->
         #{worker => Worker, domain => [shigoto]}
     ).
 
+-doc false.
 -spec resilience_circuit_open(module()) -> ok.
 resilience_circuit_open(Worker) ->
     telemetry:execute(
@@ -355,6 +374,7 @@ resilience_circuit_open(Worker) ->
         #{worker => Worker, domain => [shigoto]}
     ).
 
+-doc false.
 -spec resilience_bulkhead_full(module()) -> ok.
 resilience_bulkhead_full(Worker) ->
     telemetry:execute(
@@ -363,6 +383,7 @@ resilience_bulkhead_full(Worker) ->
         #{worker => Worker, domain => [shigoto]}
     ).
 
+-doc false.
 -spec resilience_load_shed(integer()) -> ok.
 resilience_load_shed(Priority) ->
     telemetry:execute(
@@ -371,6 +392,7 @@ resilience_load_shed(Priority) ->
         #{priority => Priority, domain => [shigoto]}
     ).
 
+-doc false.
 -spec resilience_gate_failed(module(), atom(), term()) -> ok.
 resilience_gate_failed(Worker, Gate, Reason) ->
     telemetry:execute(
@@ -383,6 +405,7 @@ resilience_gate_failed(Worker, Gate, Reason) ->
 %% Batch events
 %%----------------------------------------------------------------------
 
+-doc false.
 -spec batch_completed(map()) -> ok.
 batch_completed(Batch) ->
     Meta = #{
@@ -399,6 +422,7 @@ batch_completed(Batch) ->
 %% Cron events
 %%----------------------------------------------------------------------
 
+-doc false.
 -spec leader_lock_unavailable(cron | stager | rescuer, pos_integer()) -> ok.
 leader_lock_unavailable(Lock, Misses) ->
     telemetry:execute(
@@ -407,6 +431,7 @@ leader_lock_unavailable(Lock, Misses) ->
         #{lock => Lock, domain => [shigoto]}
     ).
 
+-doc false.
 -spec queue_start_failed(binary(), term()) -> ok.
 queue_start_failed(Queue, Reason) ->
     telemetry:execute(
@@ -415,12 +440,14 @@ queue_start_failed(Queue, Reason) ->
         #{queue => Queue, reason => Reason, domain => [shigoto]}
     ).
 
+-doc false.
 -spec migration_pending(term()) -> ok.
 migration_pending(Reason) ->
     telemetry:execute(
         [shigoto, migration, pending], #{count => 1}, #{reason => Reason, domain => [shigoto]}
     ).
 
+-doc false.
 -spec cron_entry_skipped(binary(), term(), term()) -> ok.
 cron_entry_skipped(Name, Worker, Reason) ->
     telemetry:execute(
@@ -429,6 +456,7 @@ cron_entry_skipped(Name, Worker, Reason) ->
         #{name => Name, worker => Worker, reason => Reason, domain => [shigoto]}
     ).
 
+-doc false.
 -spec cron_scheduled(atom() | binary(), module(), binary()) -> ok.
 cron_scheduled(Name, Worker, Schedule) ->
     Meta = #{name => Name, worker => Worker, schedule => Schedule, domain => [shigoto]},
@@ -439,6 +467,7 @@ cron_scheduled(Name, Worker, Schedule) ->
 %% Testing events
 %%----------------------------------------------------------------------
 
+-doc false.
 -spec testing_mode_armed(inline | manual) -> ok.
 testing_mode_armed(Mode) ->
     telemetry:execute(

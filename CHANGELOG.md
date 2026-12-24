@@ -14,7 +14,18 @@ the pull request. CI fails a pull request whose file differs.
 
 ### CI
 
-- Erlang-ci v2.14.5 (SBOM scan that actually scans)
+- Erlang-ci v2.15.0, doc examples and strict ex_doc
+
+### Documentation
+
+- Fail the build on missing docs, and document what was missing
+- Make the worker modules in the guides compile
+
+## [3.0.7] - 2026-12-24
+
+### CI
+
+- Erlang-ci v2.14.5 (SBOM scan that actually scans) (#98)
 
 ## [3.0.6] - 2026-12-24
 
