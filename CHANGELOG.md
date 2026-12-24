@@ -14,7 +14,12 @@ the pull request. CI fails a pull request whose file differs.
 
 ### CI
 
-- Erlang-ci v2.13.3 (fail-closed ELP gate)
+- Erlang-ci v2.13.3 (fail-closed ELP gate) (#95)
+
+### Documentation
+
+- Rewrite the README and move its reference material into the guides
+- Add compatibility and migrating-from-Oban guides
 
 ## [3.0.5] - 2026-12-23
 
