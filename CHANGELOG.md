@@ -14,12 +14,17 @@ the pull request. CI fails a pull request whose file differs.
 
 ### CI
 
+- Erlang-ci v2.14.5 (SBOM scan that actually scans)
+
+## [3.0.6] - 2026-12-24
+
+### CI
+
 - Erlang-ci v2.13.3 (fail-closed ELP gate) (#95)
 
 ### Documentation
 
-- Rewrite the README and move its reference material into the guides
-- Add compatibility and migrating-from-Oban guides
+- README rewrite, compatibility policy and Oban migration guide (#97)
 
 ## [3.0.5] - 2026-12-23
 
